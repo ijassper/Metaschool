@@ -210,7 +210,7 @@
                         <td class="version-score-cell">
                             {% if item.score_entries %}
                             <button type="button" class="version-score-summary" data-score-popover-toggle="score-popover-{{ item.student.id }}" aria-expanded="false" aria-label="{{ item.student.name }} 학생 글쓰기별 점수">
-                                {% for score_entry in item.visible_score_entries %}<span class="version-score-chip" data-score-summary-value="{{ score_entry.revision_id }}" data-score-history-url="{% url 'answer_print_data' item.answer_id %}" data-short-title="{{ score_entry.short_title }}">{{ score_entry.short_title }} {% if score_entry.score != None %}{{ score_entry.score }}점{% else %}-{% endif %}</span>{% endfor %}
+                                {% for score_entry in item.visible_score_entries %}<span class="version-score-chip" data-score-summary-value="{{ score_entry.revision_id }}" data-score-history-url="{% url 'answer_print_data' item.answer_id %}">{% if score_entry.score != None %}{{ score_entry.score }}점{% else %}-{% endif %}</span>{% endfor %}
                                 {% if item.hidden_score_count %}<span class="version-score-more">+{{ item.hidden_score_count }}</span>{% endif %}
                             </button>
                             <section id="score-popover-{{ item.student.id }}" class="version-score-popover" data-score-popover hidden>
@@ -1488,7 +1488,7 @@
         document.querySelectorAll('[data-score-summary-value]').forEach((chip) => {
             if ((chip.dataset.scoreSummaryValue || '') !== revisionId) return;
             if (historyUrl && chip.dataset.scoreHistoryUrl !== historyUrl) return;
-            chip.textContent = `${chip.dataset.shortTitle} ${score}점`;
+            chip.textContent = `${score}점`;
         });
         if (window.currentAnswerModalData?.versions) {
             const version = window.currentAnswerModalData.versions.find((item) => String(item.revision_id || '') === revisionId);
