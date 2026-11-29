@@ -259,6 +259,12 @@ class RewriteDraftTests(TestCase):
         self.assertContains(response, 'data-print-single')
         self.assertContains(response, '전체 포트폴리오 인쇄')
         self.assertNotContains(response, '<section class="portfolio-date-card"')
+        source = response.content.decode()
+        first_score_button = source.index('data-quick-score-button')
+        first_answer_print = source.index('data-print-single', first_score_button)
+        first_followup_action = source.index('학생 답안으로 추후 활동 생성하기')
+        self.assertLess(first_score_button, first_answer_print)
+        self.assertLess(first_answer_print, first_followup_action)
 
     def test_teacher_portfolio_exposes_previous_and_next_students(self):
         second_student = Student.objects.create(
