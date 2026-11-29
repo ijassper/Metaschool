@@ -140,17 +140,24 @@ def activity_result(request, activity_id, template_name='activities/activity_res
         ).values_list('student_id', 'score')
     )
 
-    for student in target_students:
-        answer = Answer.objects.filter(
-            student=student,
+    target_students = list(target_students)
+    answers_by_student_id = {
+        answer.student_id: answer
+        for answer in Answer.objects.filter(
+            student__in=target_students,
             question=question,
-        ).select_related('question__activity').first()
+        ).select_related('question__activity').prefetch_related('submission_revisions__quick_scores')
+    }
+
+    for student in target_students:
+        answer = answers_by_student_id.get(student.id)
         status = "미응시"
         submitted_at = "-"
         answer_id = None
         content = ""  # [추가] 답안 내용을 담을 변수
         note = ""
         absence = ""
+        score_entries = []
 
         log_data = ""
         if answer:
@@ -163,12 +170,33 @@ def activity_result(request, activity_id, template_name='activities/activity_res
             status = answer.participation_status(deadline_passed=is_deadline_passed)
             if answer.submitted_at:
                 submitted_at = answer.submitted_at
-            latest_revision = answer.latest_submission_revision()
-            version_score = (
-                ActivityStudentScore.objects.filter(answer_revision=latest_revision)
-                .values_list('score', flat=True)
-                .first()
-            ) if latest_revision else None
+            revisions = list(answer.submission_revisions.all())
+            latest_revision = revisions[-1] if revisions else None
+            for revision in revisions:
+                quick_score = next(iter(revision.quick_scores.all()), None)
+                revision_score = quick_score.score if quick_score else None
+                if len(revisions) == 1 and revision is latest_revision and revision_score is None:
+                    revision_score = legacy_score_by_student.get(
+                        student.id,
+                        answer.score if answer.score is not None else None,
+                    )
+                score_entries.append({
+                    'revision_id': revision.id,
+                    'title': writing_version_title(revision.version),
+                    'short_title': f'{revision.version}차',
+                    'score': revision_score,
+                })
+            if not score_entries and answer.submitted_at:
+                score_entries.append({
+                    'revision_id': '',
+                    'title': writing_version_title(1),
+                    'short_title': '1차',
+                    'score': legacy_score_by_student.get(
+                        student.id,
+                        answer.score if answer.score is not None else None,
+                    ),
+                })
+            version_score = score_entries[-1]['score'] if score_entries else None
         else:
             status = "미응시"
             version_score = None
@@ -182,6 +210,9 @@ def activity_result(request, activity_id, template_name='activities/activity_res
             'absence': absence,
             'activity_log': log_data,
             'content': content, # [핵심 추가] 리스트에 담아서 템플릿으로 전달
+            'score_entries': score_entries,
+            'visible_score_entries': score_entries[:2],
+            'hidden_score_count': max(0, len(score_entries) - 2),
             'score': version_score if version_score is not None else legacy_score_by_student.get(
                 student.id,
                 answer.score if answer and answer.score is not None else None,
@@ -338,6 +369,10 @@ def answer_print_data(request, answer_id):
     )
     activity = answer.question.activity
     revisions = list(answer.submission_revisions.order_by('version', 'id'))
+    score_by_revision = dict(
+        ActivityStudentScore.objects.filter(answer_revision__in=revisions)
+        .values_list('answer_revision_id', 'score')
+    )
     if revisions:
         versions = [
             {
@@ -346,6 +381,7 @@ def answer_print_data(request, answer_id):
                 'title': writing_version_title(revision.version),
                 'submitted_at': timezone.localtime(revision.submitted_at).strftime('%Y-%m-%d %H:%M'),
                 'content': submission_snapshot_content(revision.content_snapshot or {}, activity),
+                'score': score_by_revision.get(revision.id),
             }
             for revision in revisions
         ]
@@ -359,6 +395,7 @@ def answer_print_data(request, answer_id):
                 if answer.submitted_at else '-'
             ),
             'content': answer.display_content,
+            'score': answer.score,
         }]
 
     student = answer.student
@@ -561,9 +598,18 @@ def update_student_score(request, activity_id, student_id):
             status=400,
         )
 
-    # 제출본이 있으면 최신 제출 버전의 점수만 갱신합니다.
     answer = Answer.objects.filter(student=student, question__activity=activity).first()
-    revision = answer.latest_submission_revision() if answer else None
+    requested_revision_id = payload.get('answer_revision_id')
+    revision = None
+    if answer and requested_revision_id:
+        revision = answer.submission_revisions.filter(id=requested_revision_id).first()
+        if not revision:
+            return JsonResponse(
+                {'status': 'error', 'message': '이 학생의 답안 버전을 찾을 수 없습니다.'},
+                status=404,
+            )
+    elif answer:
+        revision = answer.latest_submission_revision()
     if revision:
         score_record, created = ActivityStudentScore.objects.update_or_create(
             answer_revision=revision,
@@ -576,7 +622,11 @@ def update_student_score(request, activity_id, student_id):
             answer_revision__isnull=True,
             defaults={'score': score},
         )
-    if answer is not None and revision and answer.score != score:
+    if (
+        answer is not None and revision
+        and revision.id == getattr(answer.latest_submission_revision(), 'id', None)
+        and answer.score != score
+    ):
         answer.score = score
         answer.save(update_fields=['score'])
 
@@ -587,6 +637,8 @@ def update_student_score(request, activity_id, student_id):
         'answer_id': answer.id if answer else None,
         'score_id': score_record.id,
         'score_created': created,
+        'answer_revision_id': revision.id if revision else None,
+        'revision_title': writing_version_title(revision.version) if revision else '',
     })
 
 

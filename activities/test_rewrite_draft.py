@@ -189,10 +189,44 @@ class RewriteDraftTests(TestCase):
             5,
         )
 
+    def test_result_page_score_endpoint_updates_only_requested_revision(self):
+        second_revision = AnswerSubmissionRevision.objects.create(
+            answer=self.answer, version=2, submitted_at=timezone.now(),
+            content_snapshot={'ans_q1': '두 번째 답안', 'ans_q2': '', 'ans_q3': '', 'notebook_pages': []},
+        )
+        self.client.force_login(self.teacher)
+        score_url = reverse('update_student_score', args=[self.activity.id, self.student.id])
+
+        first_response = self.client.post(
+            score_url,
+            data='{"score": 1, "answer_revision_id": %s}' % self.revision.id,
+            content_type='application/json',
+        )
+        second_response = self.client.post(
+            score_url,
+            data='{"score": 4, "answer_revision_id": %s}' % second_revision.id,
+            content_type='application/json',
+        )
+
+        self.assertEqual(first_response.status_code, 200)
+        self.assertEqual(second_response.status_code, 200)
+        self.assertEqual(first_response.json()['answer_revision_id'], self.revision.id)
+        self.assertEqual(second_response.json()['answer_revision_id'], second_revision.id)
+        self.assertEqual(ActivityStudentScore.objects.get(answer_revision=self.revision).score, 1)
+        self.assertEqual(ActivityStudentScore.objects.get(answer_revision=second_revision).score, 4)
+        self.answer.refresh_from_db()
+        self.assertEqual(self.answer.score, 4)
+
     def test_teacher_print_data_returns_all_answer_versions_in_order(self):
         second_revision = AnswerSubmissionRevision.objects.create(
             answer=self.answer, version=2, submitted_at=timezone.now(),
             content_snapshot={'ans_q1': '두 번째 답안', 'ans_q2': '', 'ans_q3': '', 'notebook_pages': []},
+        )
+        ActivityStudentScore.objects.create(
+            activity=self.activity, student=self.student, answer_revision=self.revision, score=2,
+        )
+        ActivityStudentScore.objects.create(
+            activity=self.activity, student=self.student, answer_revision=second_revision, score=5,
         )
         self.client.force_login(self.teacher)
 
@@ -207,6 +241,7 @@ class RewriteDraftTests(TestCase):
         )
         self.assertEqual(payload['versions'][0]['content'], '기존 제출 답안')
         self.assertEqual(payload['versions'][1]['content'], '두 번째 답안')
+        self.assertEqual([item['score'] for item in payload['versions']], [2, 5])
 
     def test_teacher_portfolio_uses_writing_titles_and_print_controls(self):
         AnswerSubmissionRevision.objects.create(

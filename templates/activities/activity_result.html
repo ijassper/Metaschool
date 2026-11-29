@@ -197,6 +197,7 @@
                                     data-answer-content="{{ item.content|default:''|escape }}"
                                     data-school-name="{{ item.student.school.name|default:''|escape }}"
                                     data-history-url="{% url 'answer_print_data' item.answer_id %}"
+                                    data-score-url="{% url 'update_student_score' activity.id item.student.id %}"
                                     onclick="openSubmissionHistoryModal(this)">
                                     저장<span class="answer-output-divider">|</span>출력
                                 </button>
@@ -205,18 +206,25 @@
                             {% endif %}
                         </td>
 
-                        <!-- 퀵 점수: 선택 즉시 저장 -->
-                        <td>
-                            <select class="form-select form-select-sm quick-score-select mx-auto"
-                                    aria-label="{{ item.student.name }} 학생 점수"
-                                    data-score-url="{% url 'update_student_score' activity.id item.student.id %}"
-                                    data-current-score="{% if item.score != None %}{{ item.score }}{% endif %}"
-                                    onchange="updateQuickScore(this)">
-                                <option value="" {% if item.score == None %}selected{% endif %} disabled>점수</option>
-                                {% for score_value in "012345" %}
-                                <option value="{{ score_value }}" {% if item.score|stringformat:"s" == score_value %}selected{% endif %}>{{ score_value }}점</option>
-                                {% endfor %}
-                            </select>
+                        <!-- 글쓰기 버전별 퀵 점수 -->
+                        <td class="version-score-cell">
+                            {% if item.score_entries %}
+                            <button type="button" class="version-score-summary" data-score-popover-toggle="score-popover-{{ item.student.id }}" aria-expanded="false" aria-label="{{ item.student.name }} 학생 글쓰기별 점수">
+                                {% for score_entry in item.visible_score_entries %}<span class="version-score-chip" data-score-summary-value="{{ score_entry.revision_id }}" data-score-history-url="{% url 'answer_print_data' item.answer_id %}" data-short-title="{{ score_entry.short_title }}">{{ score_entry.short_title }} {% if score_entry.score != None %}{{ score_entry.score }}점{% else %}-{% endif %}</span>{% endfor %}
+                                {% if item.hidden_score_count %}<span class="version-score-more">+{{ item.hidden_score_count }}</span>{% endif %}
+                            </button>
+                            <section id="score-popover-{{ item.student.id }}" class="version-score-popover" data-score-popover hidden>
+                                <header><strong>{{ item.student.name }} · 글쓰기별 점수</strong><button type="button" data-close-score-popover aria-label="점수 창 닫기"><i class="bi bi-x-lg"></i></button></header>
+                                <div class="version-score-popover-body">
+                                    {% for score_entry in item.score_entries %}
+                                    <label class="version-score-row"><span>{{ score_entry.title }}</span><select data-version-score-select data-revision-score="{{ score_entry.revision_id }}" data-score-url="{% url 'update_student_score' activity.id item.student.id %}" data-history-url="{% url 'answer_print_data' item.answer_id %}" data-current-score="{% if score_entry.score != None %}{{ score_entry.score }}{% endif %}" aria-label="{{ item.student.name }} {{ score_entry.title }} 점수">
+                                        <option value="" {% if score_entry.score == None %}selected{% endif %} disabled>미평가</option>{% for score_value in "012345" %}<option value="{{ score_value }}" {% if score_entry.score|stringformat:"s" == score_value %}selected{% endif %}>{{ score_value }}점</option>{% endfor %}
+                                    </select></label>
+                                    {% endfor %}
+                                </div>
+                                <button type="button" class="version-score-view-answer" data-open-score-drawer="{{ item.student.id }}"><i class="bi bi-file-text"></i> 전체 답안과 함께 보기</button>
+                            </section>
+                            {% else %}<span class="text-muted">-</span>{% endif %}
                         </td>
 
                         <!-- 답안 상세 및 추후 활동 생성 -->
@@ -447,8 +455,9 @@
     }
     .answer-hover-preview__versions { max-height:min(600px, calc(100vh - 210px)); overflow:auto; display:grid; gap:12px; }
     .answer-hover-preview__version { overflow:hidden; border:1px solid #e0e3e7; border-radius:12px; background:#fff; }
-    .answer-hover-preview__version-head { display:flex; justify-content:space-between; gap:10px; padding:9px 12px; background:#f8f3fa; color:#7f3f92; font-size:.78rem; }
+    .answer-hover-preview__version-head { display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center; gap:10px; padding:9px 12px; background:#f8f3fa; color:#7f3f92; font-size:.78rem; }
     .answer-hover-preview__version-title { font-weight:850; }
+    .answer-hover-preview__score { border-radius:999px; padding:3px 8px; background:#fff; border:1px solid #dec9e5; color:#7f3f92; font-weight:800; white-space:nowrap; }
     .answer-hover-preview__version-date { color:#817987; }
     .answer-hover-preview__version-content { padding:12px 13px; white-space:pre-wrap; overflow-wrap:anywhere; font-size:.84rem; line-height:1.65; }
     .answer-hover-preview__loading { padding:28px 12px; text-align:center; color:#8c9298; }
@@ -456,8 +465,23 @@
     @media (max-width: 767.98px), (hover: none) {
         .answer-hover-preview { display: none !important; }
     }
-    .quick-score-select { width:82px; border-color:#dec9e5; color:#7e3f91; font-weight:750; }
-    .quick-score-select.is-saving { opacity:.55; pointer-events:none; }
+    .version-score-cell { position:relative; min-width:210px; }
+    .version-score-summary { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:5px; width:100%; border:0; background:transparent; cursor:pointer; }
+    .version-score-chip, .version-score-more { display:inline-flex; align-items:center; min-height:26px; border:1px solid #dec9e5; border-radius:999px; padding:3px 9px; background:#fbf6fc; color:#7e3f91; font-size:.76rem; font-weight:800; white-space:nowrap; }
+    .version-score-more { background:#8e44ad; border-color:#8e44ad; color:#fff; }
+    .version-score-summary:hover .version-score-chip, .version-score-summary:focus-visible .version-score-chip { background:#f4e8f7; border-color:#c893d4; }
+    .version-score-summary:focus-visible { outline:2px solid rgba(142,68,173,.28); outline-offset:3px; border-radius:10px; }
+    .version-score-popover { position:fixed; z-index:1200; width:min(340px, calc(100vw - 24px)); overflow:hidden; border:1px solid #decfe3; border-radius:16px; background:#fff; box-shadow:0 18px 45px rgba(53,31,62,.22); }
+    .version-score-popover[hidden] { display:none; }
+    .version-score-popover > header { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:13px 15px; border-bottom:1px solid #eadfed; background:#fbf7fc; color:#4b3b50; }
+    .version-score-popover > header button { width:30px; height:30px; border:0; border-radius:50%; background:#f1e8f3; color:#75547d; cursor:pointer; }
+    .version-score-popover-body { display:grid; gap:8px; max-height:320px; overflow:auto; padding:12px 14px; }
+    .version-score-row { display:grid; grid-template-columns:minmax(0,1fr) 92px; align-items:center; gap:12px; margin:0; }
+    .version-score-row > span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#4d4550; font-weight:750; }
+    [data-version-score-select] { border:1px solid #dec9e5; border-radius:9px; padding:7px 9px; background:#fff; color:#7e3f91; font-weight:800; }
+    [data-version-score-select].is-saving { opacity:.55; pointer-events:none; }
+    .version-score-view-answer { width:100%; border:0; border-top:1px solid #eadfed; padding:11px 14px; background:#fff; color:#7f3f92; font-weight:850; cursor:pointer; }
+    .version-score-view-answer:hover { background:#faf3fb; }
     .activity-create-link {
         border:1px solid #d9b8e3;
         background:#f8eef9;
@@ -572,13 +596,15 @@
     .answer-history-question div { white-space:pre-wrap; line-height:1.65; }
     .answer-history-list { display:grid; gap:12px; max-width:1200px; margin:0 auto; }
     .answer-history-item { overflow:hidden; border:1px solid #e4d8e8; border-radius:15px; background:#fff; }
-    .answer-history-toggle { width:100%; display:flex; align-items:center; justify-content:space-between; gap:14px; padding:15px 17px; border:0; background:#fbf7fc; color:#3f3443; text-align:left; cursor:pointer; }
+    .answer-history-item-head { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:10px; padding-right:14px; background:#fbf7fc; }
+    .answer-history-toggle { width:100%; min-width:0; display:flex; align-items:center; justify-content:space-between; gap:14px; padding:15px 17px; border:0; background:transparent; color:#3f3443; text-align:left; cursor:pointer; }
     .answer-history-toggle:hover, .answer-history-toggle:focus-visible { background:#f6ecf8; outline:none; }
     .answer-history-toggle-main { display:flex; align-items:center; gap:10px; min-width:0; }
     .answer-history-title { color:#7f3f92; font-weight:850; }
     .answer-history-date { color:#817987; font-size:.82rem; }
     .answer-history-chevron { color:#8e44ad; transition:transform .18s ease; }
     .answer-history-toggle[aria-expanded="true"] .answer-history-chevron { transform:rotate(180deg); }
+    .answer-history-score-select { min-width:94px; }
     .answer-history-body { padding:16px 17px 18px; border-top:1px solid #eadfed; }
     .answer-history-content { min-height:180px; padding:16px; border:1px solid #e4e0e6; border-radius:12px; white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.75; }
     .answer-history-actions { display:flex; justify-content:flex-end; margin-top:12px; }
@@ -884,10 +910,34 @@
                 body.hidden = !willOpen;
                 updateToggleAllAnswerLabel();
             });
-            item.append(toggle, body);
+            const head = document.createElement('div');
+            head.className = 'answer-history-item-head';
+            const scoreSelect = createVersionScoreSelect(version);
+            head.append(toggle, scoreSelect);
+            item.append(head, body);
             container.append(item);
         });
         updateToggleAllAnswerLabel();
+    }
+
+    function createVersionScoreSelect(version) {
+        const select = document.createElement('select');
+        select.className = 'answer-history-score-select';
+        select.dataset.versionScoreSelect = '';
+        select.dataset.revisionScore = version.revision_id || '';
+        select.dataset.scoreUrl = answerHistoryTrigger?.dataset.scoreUrl || '';
+        select.dataset.historyUrl = answerHistoryTrigger?.dataset.historyUrl || '';
+        select.dataset.currentScore = version.score ?? '';
+        select.setAttribute('aria-label', `${version.title} 점수`);
+        const ungraded = new Option('미평가', '', version.score == null, version.score == null);
+        ungraded.disabled = true;
+        select.add(ungraded);
+        for (let score = 0; score <= 5; score += 1) {
+            select.add(new Option(`${score}점`, String(score), false, Number(version.score) === score));
+        }
+        select.addEventListener('click', (event) => event.stopPropagation());
+        select.addEventListener('change', () => updateVersionScore(select));
+        return select;
     }
 
     function closeAnswerHistoryDrawer() {
@@ -1019,10 +1069,13 @@
                 const versionDate = document.createElement('span');
                 versionDate.className = 'answer-hover-preview__version-date';
                 versionDate.textContent = version.submitted_at || '-';
+                const versionScore = document.createElement('span');
+                versionScore.className = 'answer-hover-preview__score';
+                versionScore.textContent = version.score == null ? '미평가' : `${version.score}점`;
                 const versionContent = document.createElement('div');
                 versionContent.className = 'answer-hover-preview__version-content';
                 versionContent.textContent = version.content || '백지 제출';
-                versionHead.append(versionTitle, versionDate);
+                versionHead.append(versionTitle, versionScore, versionDate);
                 section.append(versionHead, versionContent);
                 versions.append(section);
             });
@@ -1367,7 +1420,84 @@
         new bootstrap.Modal(modalEl).show();
     }
 
-    async function updateQuickScore(selectElement) {
+    function closeVersionScorePopovers(exceptPopover = null) {
+        document.querySelectorAll('[data-score-popover]').forEach((popover) => {
+            if (popover === exceptPopover) return;
+            popover.hidden = true;
+            const toggle = document.querySelector(`[data-score-popover-toggle="${popover.id}"]`);
+            if (toggle) toggle.setAttribute('aria-expanded', 'false');
+        });
+    }
+
+    function positionVersionScorePopover(toggle, popover) {
+        const rect = toggle.getBoundingClientRect();
+        const padding = 12;
+        const gap = 8;
+        popover.hidden = false;
+        const popoverRect = popover.getBoundingClientRect();
+        let left = rect.right - popoverRect.width;
+        left = Math.max(padding, Math.min(left, window.innerWidth - popoverRect.width - padding));
+        let top = rect.bottom + gap;
+        if (top + popoverRect.height > window.innerHeight - padding) top = rect.top - popoverRect.height - gap;
+        top = Math.max(padding, Math.min(top, window.innerHeight - popoverRect.height - padding));
+        popover.style.left = `${Math.round(left)}px`;
+        popover.style.top = `${Math.round(top)}px`;
+    }
+
+    document.addEventListener('click', (event) => {
+        const toggle = event.target.closest('[data-score-popover-toggle]');
+        if (toggle) {
+            const popover = document.getElementById(toggle.dataset.scorePopoverToggle);
+            const willOpen = popover.hidden;
+            closeVersionScorePopovers(willOpen ? popover : null);
+            popover.hidden = !willOpen;
+            toggle.setAttribute('aria-expanded', String(willOpen));
+            if (willOpen) positionVersionScorePopover(toggle, popover);
+            return;
+        }
+        if (event.target.closest('[data-close-score-popover]')) {
+            closeVersionScorePopovers();
+            return;
+        }
+        const openDrawer = event.target.closest('[data-open-score-drawer]');
+        if (openDrawer) {
+            const trigger = [...document.querySelectorAll('.answer-preview-trigger')].find((item) => item.dataset.studentId === openDrawer.dataset.openScoreDrawer);
+            closeVersionScorePopovers();
+            if (trigger) trigger.click();
+            return;
+        }
+        if (!event.target.closest('[data-score-popover]')) closeVersionScorePopovers();
+    });
+    document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') closeVersionScorePopovers();
+    });
+    window.addEventListener('resize', () => closeVersionScorePopovers());
+    window.addEventListener('scroll', () => closeVersionScorePopovers(), true);
+    document.addEventListener('change', (event) => {
+        const select = event.target.closest('[data-version-score-select]');
+        if (select && !select.classList.contains('answer-history-score-select')) updateVersionScore(select);
+    });
+
+    function synchronizeVersionScore(revisionId, score, historyUrl) {
+        document.querySelectorAll('[data-version-score-select]').forEach((select) => {
+            if ((select.dataset.revisionScore || '') !== revisionId) return;
+            if (historyUrl && select.dataset.historyUrl !== historyUrl) return;
+            select.value = String(score);
+            select.dataset.currentScore = String(score);
+        });
+        document.querySelectorAll('[data-score-summary-value]').forEach((chip) => {
+            if ((chip.dataset.scoreSummaryValue || '') !== revisionId) return;
+            if (historyUrl && chip.dataset.scoreHistoryUrl !== historyUrl) return;
+            chip.textContent = `${chip.dataset.shortTitle} ${score}점`;
+        });
+        if (window.currentAnswerModalData?.versions) {
+            const version = window.currentAnswerModalData.versions.find((item) => String(item.revision_id || '') === revisionId);
+            if (version) version.score = score;
+        }
+        if (historyUrl) answerHoverHistoryCache.delete(historyUrl);
+    }
+
+    async function updateVersionScore(selectElement) {
         const previousScore = selectElement.dataset.currentScore;
         selectElement.classList.add('is-saving');
         selectElement.disabled = true;
@@ -1379,11 +1509,15 @@
                     'X-CSRFToken': '{{ csrf_token }}',
                     'X-Requested-With': 'XMLHttpRequest'
                 },
-                body: JSON.stringify({score: Number(selectElement.value)})
+                body: JSON.stringify({
+                    score: Number(selectElement.value),
+                    answer_revision_id: selectElement.dataset.revisionScore ? Number(selectElement.dataset.revisionScore) : null
+                })
             });
             const data = await response.json();
             if (!response.ok || data.status !== 'success') throw new Error(data.message || '점수를 저장하지 못했습니다.');
             selectElement.dataset.currentScore = String(data.score);
+            synchronizeVersionScore(String(data.answer_revision_id || ''), data.score, selectElement.dataset.historyUrl);
         } catch (error) {
             selectElement.value = previousScore;
             alert(error.message || '점수 저장 중 오류가 발생했습니다.');
