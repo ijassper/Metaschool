@@ -382,13 +382,8 @@ def course_notebook_period_review(request):
                 for notebook in visible_notebooks
                 if notebook.id in target_notebooks[student.id]
             ]
-            tiles = [
-                {'notebook': item['notebook'], 'page': page}
-                for item in items
-                for page in (item['pages'] or [None])
-            ]
             student_groups.append({
-                'student': student, 'notebooks': items, 'tiles': tiles,
+                'student': student, 'notebooks': items,
                 'page_count': sum(len(item['pages']) for item in items),
             })
 

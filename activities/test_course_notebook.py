@@ -949,7 +949,7 @@ class CourseNotebookPeriodReviewTests(TestCase):
         self.assertEqual(first.context['total_students'], 13)
         self.assertEqual(len(first.context['student_groups']), 12)
         self.assertEqual([group['student'].number for group in first.context['student_groups']], list(range(1, 13)))
-        self.assertEqual(len(first.context['student_groups'][0]['tiles']), 2)
+        self.assertEqual(len(first.context['student_groups'][0]['notebooks']), 2)
         self.assertContains(first, '미제출')
         self.assertContains(first, '다음 반')
         second = self.client.get(url, {'page': '2'})
