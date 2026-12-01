@@ -125,19 +125,19 @@ class LoginTabRoleTests(TestCase):
 
 @override_settings(STATICFILES_STORAGE='django.contrib.staticfiles.storage.StaticFilesStorage')
 class LoginPageChannelTests(SimpleTestCase):
-    def test_browser_login_is_fixed_to_teacher(self):
+    def test_browser_login_defaults_to_teacher_and_keeps_student_tab(self):
         request = RequestFactory().get(reverse('login'))
         request.user = AnonymousUser()
 
         response = login_view(request)
         content = response.content.decode()
 
-        self.assertContains(response, 'name="login_type" value="teacher"')
-        self.assertIn('<span class="role-fixed">교사</span>', content)
-        self.assertNotIn('id="type_student"', content)
-        self.assertIn('type="email" name="username"', content)
+        self.assertIn('id="type_teacher" value="teacher" checked', content)
+        self.assertIn('id="type_student" value="student"', content)
+        self.assertIn('radioStudent.addEventListener', content)
+        self.assertIn('radioTeacher.addEventListener', content)
 
-    def test_android_student_app_login_remains_student(self):
+    def test_android_student_app_login_defaults_to_student_and_keeps_teacher_tab(self):
         request = RequestFactory().get(reverse('login'))
         request.user = AnonymousUser()
         request.ingrid_android_version = '0.3.16'
@@ -145,9 +145,8 @@ class LoginPageChannelTests(SimpleTestCase):
         response = login_view(request)
         content = response.content.decode()
 
-        self.assertContains(response, 'name="login_type" value="student"')
-        self.assertIn('<span class="role-fixed">학생</span>', content)
-        self.assertIn('type="text" name="username"', content)
+        self.assertIn('id="type_student" value="student" checked', content)
+        self.assertIn('id="type_teacher" value="teacher"', content)
 
 
 class ProctorCleanupLoginTriggerTests(SimpleTestCase):
