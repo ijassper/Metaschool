@@ -770,7 +770,8 @@ def course_notebook_teacher_ai_ocr_preview(request, notebook_id):
         provider_code = ''
         if error.response is not None:
             try:
-                provider_code = str((error.response.json().get('error') or {}).get('code') or '')
+                provider_error = error.response.json().get('error') or {}
+                provider_code = str(provider_error.get('code') or provider_error.get('type') or '')
             except (ValueError, AttributeError, TypeError):
                 pass
         safe_codes = {'insufficient_quota', 'rate_limit_exceeded', 'billing_hard_limit_reached',
