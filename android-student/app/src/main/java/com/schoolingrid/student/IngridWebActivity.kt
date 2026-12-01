@@ -300,15 +300,14 @@ class IngridWebActivity : Activity() {
                 fileChooserCallback = filePathCallback
                 val isNotebookImageRequest =
                     isCourseNotebookUploadPage(webView.url) && acceptsImages(fileChooserParams)
-                return if (isNotebookImageRequest && fileChooserParams.isCaptureEnabled) {
+                return if (isNotebookImageRequest) {
                     clearNativeDocumentScanMarker()
-                    showDocumentScanGuide()
+                    if (fileChooserParams.isCaptureEnabled) {
+                        showDocumentScanGuide()
+                    } else {
+                        launchDocumentScanner(allowCameraFallback = false)
+                    }
                     true
-                } else if (isNotebookImageRequest) {
-                    clearNativeDocumentScanMarker()
-                    launchGalleryImageChooser(
-                        fileChooserParams.mode == FileChooserParams.MODE_OPEN_MULTIPLE,
-                    )
                 } else {
                     launchLegacyImageChooser(fileChooserParams.mode == FileChooserParams.MODE_OPEN_MULTIPLE)
                 }
@@ -415,7 +414,7 @@ class IngridWebActivity : Activity() {
             .show()
     }
 
-    private fun launchDocumentScanner() {
+    private fun launchDocumentScanner(allowCameraFallback: Boolean = true) {
         val options = GmsDocumentScannerOptions.Builder()
             .setGalleryImportAllowed(true)
             .setPageLimit(MAX_DOCUMENT_SCAN_PAGES)
@@ -430,14 +429,19 @@ class IngridWebActivity : Activity() {
                         sender, DOCUMENT_SCANNER_REQUEST, null, 0, 0, 0,
                     )
                 } catch (_: Exception) {
-                    showScannerFallback()
+                    showScannerFallback(allowCameraFallback)
                 }
             }
-            .addOnFailureListener { showScannerFallback() }
+            .addOnFailureListener { showScannerFallback(allowCameraFallback) }
     }
 
-    private fun showScannerFallback() {
+    private fun showScannerFallback(allowCameraFallback: Boolean) {
         if (isFinishing || isDestroyed || fileChooserCallback == null) return
+        if (!allowCameraFallback) {
+            Toast.makeText(this, R.string.document_scanner_import_failed, Toast.LENGTH_LONG).show()
+            completeFileChooser(null)
+            return
+        }
         Toast.makeText(this, R.string.document_scanner_fallback, Toast.LENGTH_LONG).show()
         if (!launchLegacyImageChooser(true)) completeFileChooser(null)
     }
@@ -461,22 +465,6 @@ class IngridWebActivity : Activity() {
         ).apply { putExtra(Intent.EXTRA_INITIAL_INTENTS, arrayOf(cameraIntent)) }
         return try {
             startActivityForResult(chooser, NOTE_FILE_CHOOSER_REQUEST)
-            true
-        } catch (_: Exception) {
-            completeFileChooser(null)
-            false
-        }
-    }
-
-    private fun launchGalleryImageChooser(allowMultiple: Boolean): Boolean {
-        pendingCameraUri = null
-        val galleryIntent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-            addCategory(Intent.CATEGORY_OPENABLE)
-            type = "image/*"
-            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, allowMultiple)
-        }
-        return try {
-            startActivityForResult(galleryIntent, NOTE_FILE_CHOOSER_REQUEST)
             true
         } catch (_: Exception) {
             completeFileChooser(null)

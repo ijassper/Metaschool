@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="note_photo_chooser_title">노트 사진 촬영 또는 선택</string>
+    <string name="document_scanner_import_failed">문서 스캐너를 열지 못했습니다. 잠시 후 노트 업로드를 다시 눌러 주세요.</string>
     <string name="document_scanner_fallback">문서 스캐너를 준비하지 못해 기본 카메라·사진 선택으로 전환합니다.</string>
     <string name="document_scan_guide_title">노트 촬영 안내</string>
     <string name="document_scan_guide_message">화면이 번쩍인 후 3초 동안 움직이지 마세요!\n스캔 결과를 확인하고 선명한 이미지를 제출하세요.</string>
