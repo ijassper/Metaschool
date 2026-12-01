@@ -22,10 +22,37 @@ from .models import (
 )
 from .views.course_notebook_views import _parse_notebook_date, parse_section_outline
 from .course_notebook_processing import correct_notebook_image, ensure_archive_image
+from .course_notebook_ai_ocr import compare_notebook_image
 from .views.main_views import get_form_config, get_menu_items
 
 
 class CourseNotebookUiTests(SimpleTestCase):
+    @patch('activities.course_notebook_ai_ocr.requests.post')
+    def test_gemini_ocr_comparison_returns_transcription_and_billed_cost(self, post):
+        post.return_value.json.return_value = {
+            'candidates': [{'content': {'parts': [{'text': '첫 줄\n둘째 줄'}]}}],
+            'usageMetadata': {'promptTokenCount': 1000, 'candidatesTokenCount': 500},
+        }
+
+        result = compare_notebook_image(b'jpeg', 'gemini-2.5-flash-lite', 'test-key')
+
+        self.assertEqual(result['text'], '첫 줄\n둘째 줄')
+        self.assertEqual(result['estimated_cost_usd'], .0003)
+        self.assertEqual(post.call_args.kwargs['headers']['x-goog-api-key'], 'test-key')
+
+    @patch('activities.course_notebook_ai_ocr.requests.post')
+    def test_openai_ocr_comparison_returns_transcription_and_billed_cost(self, post):
+        post.return_value.json.return_value = {
+            'choices': [{'message': {'content': '첫 줄'}}],
+            'usage': {'prompt_tokens': 1000, 'completion_tokens': 500},
+        }
+
+        result = compare_notebook_image(b'jpeg', 'gpt-4.1-nano', 'test-key')
+
+        self.assertEqual(result['text'], '첫 줄')
+        self.assertEqual(result['estimated_cost_usd'], .0003)
+        self.assertEqual(post.call_args.kwargs['headers']['Authorization'], 'Bearer test-key')
+
     def test_aggregated_notebook_dates_accept_strings_and_date_objects(self):
         expected = date(2026, 10, 30)
         self.assertEqual(_parse_notebook_date('2026-10-30'), expected)
@@ -572,6 +599,23 @@ class CourseNotebookSubmissionStatusTests(TestCase):
         self.assertEqual(self.client.post(url, {'page_id': page.id, 'note_date': '2026-11-03'}).status_code, 400)
         self.client.force_login(self.other_teacher)
         self.assertEqual(self.client.post(url, {'page_id': page.id, 'note_date': '2026-11-04'}).status_code, 404)
+
+    @patch('activities.views.course_notebook_views._config_value', return_value='')
+    def test_ai_ocr_preview_requires_configured_key_and_teacher_access(self, config):
+        page = CourseNotebookPage.objects.get(student=self.submitted_student)
+        page.note_date = date(2026, 11, 4)
+        page.save(update_fields=['note_date'])
+        url = reverse('course_notebook_teacher_ai_ocr_preview', args=[self.notebook.id])
+        body = {'page_id': page.id, 'note_date': '2026-11-04', 'model': 'gemini-2.5-flash-lite'}
+
+        response = self.client.post(url, body)
+
+        self.assertEqual(response.status_code, 422)
+        self.assertIn('GOOGLE_API_KEY', response.json()['message'])
+        self.assertEqual(self.client.post(url, {**body, 'model': 'unknown'}).status_code, 400)
+        self.assertEqual(self.client.post(url, {**body, 'note_date': '2026-11-03'}).status_code, 400)
+        self.client.force_login(self.other_teacher)
+        self.assertEqual(self.client.post(url, body).status_code, 404)
 
     def test_submission_status_selects_multiple_grade_class_pairs_in_both_views(self):
         third = Student.objects.create(

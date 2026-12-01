@@ -1,6 +1,7 @@
 import json
 import io
 import re
+import requests
 from functools import wraps
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -32,6 +33,7 @@ from ..course_notebook_processing import (
     ensure_archive_image, process_course_notebook_page,
 )
 from ..course_notebook_local_ocr import recognize_notebook_image
+from ..course_notebook_ai_ocr import MODELS, compare_notebook_image
 from .main_views import get_accessible_student_ids, get_student_tree
 
 
@@ -715,7 +717,7 @@ def course_notebook_teacher_google_ocr_preview(request, notebook_id):
         return JsonResponse({'text': page.ocr_raw_text, 'cached': True, 'request_made': False})
     api_key = _config_value('GOOGLE_VISION_API_KEY')
     if not api_key:
-        return JsonResponse({'message': '시스템 설정 센터에 Google Vision API 키가 없습니다.'}, status=503)
+        return JsonResponse({'message': '시스템 설정 센터에 Google Vision API 키가 없습니다.'}, status=422)
     try:
         page = ensure_archive_image(page)
         page.processed_image.open('rb')
@@ -731,6 +733,44 @@ def course_notebook_teacher_google_ocr_preview(request, notebook_id):
             'message': 'Google Vision 요청에 실패했습니다. API 키와 사용량을 확인해 주세요.'
         }, status=422)
     return JsonResponse({'text': text[:100_000], 'cached': False, 'request_made': True})
+
+
+@login_required
+@teacher_required
+@require_POST
+def course_notebook_teacher_ai_ocr_preview(request, notebook_id):
+    """Compare the selected page with a small vision model without saving its OCR."""
+    notebook = get_object_or_404(CourseNotebook, id=notebook_id, teacher=request.user)
+    selected_date = _parse_notebook_date(request.POST.get('note_date'))
+    page_id = request.POST.get('page_id', '')
+    model = request.POST.get('model', '')
+    if not selected_date or not page_id.isdigit() or model not in MODELS:
+        return JsonResponse({'message': '노트 날짜, 페이지와 모델을 확인해 주세요.'}, status=400)
+    page = get_object_or_404(
+        CourseNotebookPage, id=int(page_id), notebook=notebook,
+        student__in=notebook.target_students.all(),
+    )
+    page_date = page.note_date or timezone.localtime(page.created_at).date()
+    if page_date != selected_date:
+        return JsonResponse({'message': '선택한 날짜의 노트가 아닙니다.'}, status=400)
+    key_name = 'GOOGLE_API_KEY' if MODELS[model]['provider'] == 'gemini' else 'OPENAI_API_KEY'
+    api_key = _config_value(key_name).split(',')[0].strip()
+    if not api_key:
+        return JsonResponse({'message': f'시스템 설정 센터에 {key_name}가 없습니다.'}, status=422)
+    try:
+        page = ensure_archive_image(page)
+        page.processed_image.open('rb')
+        try:
+            image_data = page.processed_image.read()
+        finally:
+            page.processed_image.close()
+        result = compare_notebook_image(image_data, model, api_key)
+    except requests.HTTPError as error:
+        status = error.response.status_code if error.response is not None else '알 수 없음'
+        return JsonResponse({'message': f'{model} API가 HTTP {status}를 반환했습니다. API 권한과 사용량을 확인해 주세요.'}, status=422)
+    except Exception:
+        return JsonResponse({'message': f'{model} 변환에 실패했습니다. API 권한과 서버 로그를 확인해 주세요.'}, status=422)
+    return JsonResponse(result)
 
 
 @login_required
