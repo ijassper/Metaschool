@@ -123,6 +123,33 @@ class LoginTabRoleTests(TestCase):
                 self.assertFalse(form.is_valid())
 
 
+@override_settings(STATICFILES_STORAGE='django.contrib.staticfiles.storage.StaticFilesStorage')
+class LoginPageChannelTests(SimpleTestCase):
+    def test_browser_login_is_fixed_to_teacher(self):
+        request = RequestFactory().get(reverse('login'))
+        request.user = AnonymousUser()
+
+        response = login_view(request)
+        content = response.content.decode()
+
+        self.assertContains(response, 'name="login_type" value="teacher"')
+        self.assertIn('<span class="role-fixed">교사</span>', content)
+        self.assertNotIn('id="type_student"', content)
+        self.assertIn('type="email" name="username"', content)
+
+    def test_android_student_app_login_remains_student(self):
+        request = RequestFactory().get(reverse('login'))
+        request.user = AnonymousUser()
+        request.ingrid_android_version = '0.3.16'
+
+        response = login_view(request)
+        content = response.content.decode()
+
+        self.assertContains(response, 'name="login_type" value="student"')
+        self.assertIn('<span class="role-fixed">학생</span>', content)
+        self.assertIn('type="text" name="username"', content)
+
+
 class ProctorCleanupLoginTriggerTests(SimpleTestCase):
     def test_only_system_admin_triggers_cleanup(self):
         self.assertTrue(_should_trigger_proctor_cleanup(SimpleNamespace(role='ADMIN', is_superuser=False)))

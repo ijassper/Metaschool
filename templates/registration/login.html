@@ -87,11 +87,7 @@
         border: 1px solid rgba(142, 68, 173, 0.08);
     }
 
-    .role-selector input {
-        display: none;
-    }
-
-    .role-selector label {
+    .role-selector .role-fixed {
         flex: 1;
         text-align: center;
         min-height: 4rem;
@@ -99,14 +95,8 @@
         align-items: center;
         justify-content: center;
         border-radius: 1rem;
-        cursor: pointer;
         font-weight: 600;
         font-size: 1.25rem;
-        color: #9aa0a6;
-        transition: background-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
-    }
-
-    .role-selector input:checked + label {
         background: #fff;
         color: #8e44ad;
         box-shadow: 0 8px 18px rgba(81, 45, 168, 0.1);
@@ -272,16 +262,13 @@
         <form method="post" action="{% url 'login' %}" id="loginForm">
             {% csrf_token %}
 
-            <div class="role-selector">
-                <input type="radio" name="login_type" id="type_student" value="student" {% if login_type == 'student' or not login_type %}checked{% endif %}>
-                <label for="type_student">학생</label>
-
-                <input type="radio" name="login_type" id="type_teacher" value="teacher" {% if login_type == 'teacher' %}checked{% endif %}>
-                <label for="type_teacher">교사</label>
+            <input type="hidden" name="login_type" value="{% if request.ingrid_android_version %}student{% else %}teacher{% endif %}">
+            <div class="role-selector" aria-label="로그인 유형">
+                <span class="role-fixed">{% if request.ingrid_android_version %}학생{% else %}교사{% endif %}</span>
             </div>
 
             <div class="mb-3">
-                <input type="text" name="username" class="form-input" id="id_username" placeholder="학생 ID를 입력하세요" aria-label="학생 ID" required autocomplete="off">
+                <input type="{% if request.ingrid_android_version %}text{% else %}email{% endif %}" name="username" class="form-input" id="id_username" placeholder="{% if request.ingrid_android_version %}학생 ID를 입력하세요{% else %}아이디(이메일)를 입력하세요{% endif %}" aria-label="{% if request.ingrid_android_version %}학생 ID{% else %}선생님 이메일 아이디{% endif %}" required autocomplete="off">
             </div>
 
             <div class="mb-3">
@@ -393,10 +380,8 @@
     }
 
     document.addEventListener('DOMContentLoaded', function() {
-        const radioTeacher = document.getElementById('type_teacher');
-        const radioStudent = document.getElementById('type_student');
+        const isStudentApp = {% if request.ingrid_android_version %}true{% else %}false{% endif %};
         const inputUsername = document.getElementById('id_username');
-        const signupLink = document.getElementById('signup-link');
         const passwordToggle = document.getElementById('passwordToggle');
         const loginForm = document.getElementById('loginForm');
         const loginButton = document.getElementById('login-button');
@@ -458,22 +443,10 @@
             setTimeout(() => inputUsername.focus(), 100);
         }
 
-        radioTeacher.addEventListener('change', () => updateUI('teacher'));
-        radioStudent.addEventListener('change', () => updateUI('student'));
         passwordToggle.addEventListener('click', togglePasswordVisibility);
 
-        if (signupLink) {
-            signupLink.addEventListener('click', function(event) {
-                if (radioStudent.checked) {
-                    event.preventDefault();
-                    const studentModal = new bootstrap.Modal(document.getElementById('studentSignupModal'));
-                    studentModal.show();
-                }
-            });
-        }
-
         const attemptedType = "{{ login_type }}";
-        updateUI(attemptedType || (radioTeacher.checked ? 'teacher' : 'student'));
+        updateUI(isStudentApp ? 'student' : 'teacher');
 
         const hasDjangoErrors = "{% if form.errors or form.non_field_errors %}true{% else %}false{% endif %}";
         const serverErrorMessage = "{{ error_message|escapejs }}";
@@ -483,7 +456,7 @@
             const errorModalElem = document.getElementById('loginErrorModal');
             const modalBody = errorModalElem.querySelector('.modal-body');
             const modalFooter = errorModalElem.querySelector('.modal-footer');
-            const isAttemptedStudent = attemptedType ? (attemptedType === 'student') : radioStudent.checked;
+            const isAttemptedStudent = attemptedType ? (attemptedType === 'student') : isStudentApp;
             let finalMsg = serverErrorMessage ? serverErrorMessage : '아이디 또는 비밀번호가 일치하지 않습니다.';
             let title = '로그인 실패';
             let iconHtml = '<i class="bi bi-exclamation-triangle-fill text-danger" style="font-size: 3.5rem;"></i>';
