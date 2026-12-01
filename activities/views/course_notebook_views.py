@@ -767,7 +767,17 @@ def course_notebook_teacher_ai_ocr_preview(request, notebook_id):
         result = compare_notebook_image(image_data, model, api_key)
     except requests.HTTPError as error:
         status = error.response.status_code if error.response is not None else '알 수 없음'
-        return JsonResponse({'message': f'{model} API가 HTTP {status}를 반환했습니다. API 권한과 사용량을 확인해 주세요.'}, status=422)
+        provider_code = ''
+        if error.response is not None:
+            try:
+                provider_code = str((error.response.json().get('error') or {}).get('code') or '')
+            except (ValueError, AttributeError, TypeError):
+                pass
+        safe_codes = {'insufficient_quota', 'rate_limit_exceeded', 'billing_hard_limit_reached',
+                      'model_not_found', 'invalid_api_key', 'PERMISSION_DENIED',
+                      'RESOURCE_EXHAUSTED'}
+        detail = f' ({provider_code})' if provider_code in safe_codes else ''
+        return JsonResponse({'message': f'{model} API가 HTTP {status}{detail}를 반환했습니다. API 권한과 사용량을 확인해 주세요.'}, status=422)
     except Exception:
         return JsonResponse({'message': f'{model} 변환에 실패했습니다. API 권한과 서버 로그를 확인해 주세요.'}, status=422)
     return JsonResponse(result)
