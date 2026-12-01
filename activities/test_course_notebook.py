@@ -929,23 +929,33 @@ class CourseNotebookPeriodReviewTests(TestCase):
         self.assertContains(detail, '날짜별 열람으로')
         self.assertContains(detail, 'start_date=2026-11-01')
 
-    def test_default_is_today_and_pagination_counts_target_students(self):
+    def test_default_is_today_and_pagination_shows_one_whole_class(self):
         for number in range(2, 13):
             student = Student.objects.create(
                 teacher=self.teacher, grade=2, class_no=6, number=number,
                 name=f'학생{number}',
             )
             self.notebooks[0].target_students.add(student)
+        other_class_student = Student.objects.create(
+            teacher=self.teacher, grade=2, class_no=7, number=1,
+            name='다른반학생',
+        )
+        self.notebooks[0].target_students.add(other_class_student)
         url = reverse('course_notebook_period_review')
         first = self.client.get(url)
         self.assertEqual(first.context['start_value'], timezone.localdate().isoformat())
         self.assertEqual(first.context['end_value'], timezone.localdate().isoformat())
-        self.assertEqual(first.context['student_page'].paginator.count, 12)
-        self.assertEqual(len(first.context['student_groups']), 10)
+        self.assertEqual(first.context['class_page'].paginator.count, 2)
+        self.assertEqual(first.context['total_students'], 13)
+        self.assertEqual(len(first.context['student_groups']), 12)
+        self.assertEqual([group['student'].number for group in first.context['student_groups']], list(range(1, 13)))
+        self.assertEqual(len(first.context['student_groups'][0]['tiles']), 2)
         self.assertContains(first, '미제출')
+        self.assertContains(first, '다음 반')
         second = self.client.get(url, {'page': '2'})
-        self.assertEqual(len(second.context['student_groups']), 2)
-        self.assertEqual([group['student'].number for group in second.context['student_groups']], [11, 12])
+        self.assertEqual(len(second.context['student_groups']), 1)
+        self.assertEqual(second.context['student_groups'][0]['student'], other_class_student)
+        self.assertContains(second, '이전 반')
 
     def test_invalid_period_shows_error_without_results(self):
         response = self.client.get(reverse('course_notebook_period_review'), {

@@ -336,10 +336,15 @@ def course_notebook_period_review(request):
             match |= Q(number=int(token))
         students = students.filter(match)
 
-    student_page = Paginator(
-        students.order_by('grade', 'class_no', 'number', 'name', 'id'), 10,
-    ).get_page(request.GET.get('page'))
-    page_students = list(student_page.object_list)
+    class_keys = list(students.order_by('grade', 'class_no').values_list(
+        'grade', 'class_no',
+    ).distinct())
+    class_page = Paginator(class_keys, 1).get_page(request.GET.get('page'))
+    selected_class = class_page.object_list[0] if class_page.object_list else None
+    page_students = list(students.filter(
+        grade=selected_class[0], class_no=selected_class[1],
+    ).order_by('number', 'name', 'id')) if selected_class else []
+    total_students = students.count()
     student_ids = [student.id for student in page_students]
     visible_notebooks = [notebook for notebook in notebooks
                          if not selected_notebook_id or notebook.id == selected_notebook_id]
@@ -377,8 +382,13 @@ def course_notebook_period_review(request):
                 for notebook in visible_notebooks
                 if notebook.id in target_notebooks[student.id]
             ]
+            tiles = [
+                {'notebook': item['notebook'], 'page': page}
+                for item in items
+                for page in (item['pages'] or [None])
+            ]
             student_groups.append({
-                'student': student, 'notebooks': items,
+                'student': student, 'notebooks': items, 'tiles': tiles,
                 'page_count': sum(len(item['pages']) for item in items),
             })
 
@@ -388,7 +398,7 @@ def course_notebook_period_review(request):
         if value:
             review_params.append((key, value))
     page_query_prefix = '?' + urlencode(review_params) + '&page='
-    current_review_params = [*review_params, ('page', student_page.number)]
+    current_review_params = [*review_params, ('page', class_page.number)]
     return render(request, 'activities/course_notebook_period_review.html', {
         'notebooks': notebooks,
         'selected_notebook_id': selected_notebook_id,
@@ -401,7 +411,9 @@ def course_notebook_period_review(request):
         'end_value': end_value,
         'date_error': date_error,
         'student_groups': student_groups,
-        'student_page': student_page,
+        'class_page': class_page,
+        'selected_class': selected_class,
+        'total_students': total_students,
         'page_query_prefix': page_query_prefix,
         'page_count': page_count,
         'period_detail_query': '?' + urlencode([('from', 'period'), *current_review_params]),
