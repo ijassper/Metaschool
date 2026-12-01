@@ -778,6 +778,12 @@ def course_notebook_teacher_ai_ocr_preview(request, notebook_id):
                       'model_not_found', 'invalid_api_key', 'PERMISSION_DENIED',
                       'RESOURCE_EXHAUSTED'}
         detail = f' ({provider_code})' if provider_code in safe_codes else ''
+        if status == 429 and not detail and error.response is not None:
+            body = error.response.text.lower()
+            if any(word in body for word in ('quota', 'billing', 'credit', 'balance', 'spend')):
+                detail = ' (결제 또는 사용 한도)'
+            elif any(word in body for word in ('rate limit', 'too many requests', 'requests per minute')):
+                detail = ' (요청 속도 제한)'
         return JsonResponse({'message': f'{model} API가 HTTP {status}{detail}를 반환했습니다. API 권한과 사용량을 확인해 주세요.'}, status=422)
     except Exception:
         return JsonResponse({'message': f'{model} 변환에 실패했습니다. API 권한과 서버 로그를 확인해 주세요.'}, status=422)
