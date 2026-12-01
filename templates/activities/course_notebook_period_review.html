@@ -21,6 +21,21 @@
 .period-inspection{margin-top:10px;padding:14px;background:#fff;border:1px solid #e7dceb;border-radius:12px}
 .period-inspection p{margin:8px 0 0}
 .period-inspection pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.inspection-dialog{width:min(92vw,480px);border:1px solid #e0d2e6;border-radius:18px;padding:22px;color:#342c38;box-shadow:0 20px 65px #32233e40}
+.inspection-dialog::backdrop{background:#26182d99}
+.inspection-dialog header,.period-inspection header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.inspection-dialog h2,.period-inspection h2{font-size:1.2rem;margin:0;font-weight:850}
+.inspection-dialog form{display:grid;gap:14px;margin-top:16px}
+.inspection-dialog select,.inspection-dialog input{display:block;width:100%;margin-top:5px;padding:8px;border:1px solid #ddd1e2;border-radius:8px;background:white}
+.inspection-dialog p{margin:0;color:#684f70}
+.inspection-actions{display:flex;gap:8px;flex-wrap:wrap}
+.inspection-dialog button:not(.period-search),.inspection-actions button:not(.period-search){border:1px solid #ddd1e2;border-radius:9px;background:white;color:#743987;padding:7px 12px}
+.inspection-group{margin-top:14px;padding:10px;background:#f4edf6;border-radius:12px}
+.inspection-group h3{font-size:1rem;margin:0 0 8px}
+.inspection-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(115px,1fr));gap:8px}
+.inspection-card{min-width:0;padding:6px;background:#fff;border:1px solid #e7daeb;border-radius:9px}
+.inspection-card img{display:block;width:100%;aspect-ratio:3/4;object-fit:contain;background:#faf7fb}
+.inspection-card a{display:block}
 </style>
 <main class="period-shell">
   <header class="period-header"><div><a class="period-back" href="{% url 'course_notebook_list' %}">← 교과 수업 노트 목록</a><h1>날짜별 노트 열람</h1><p>선택한 날짜에 학생별로 제출된 모든 교과 수업 노트를 확인합니다.</p></div></header>
@@ -33,10 +48,11 @@
     <div class="wide"><label for="periodStudent">학생 검색</label><input id="periodStudent" name="q" value="{{ search_query }}" placeholder="이름 또는 번호"></div>
     <div class="period-filter-actions">
       <button class="period-search" type="submit">조회</button>
-      <button class="period-search" id="openNotebookInspection" type="button" aria-expanded="false" aria-controls="notebookInspection">노트 검사</button>
+      <button class="period-search" id="openNotebookInspection" type="button" aria-haspopup="dialog" aria-controls="notebookInspection">노트 검사</button>
     </div>
   </form>
-  <section id="notebookInspection" class="period-inspection" hidden>
+  <dialog id="notebookInspection" class="inspection-dialog" aria-labelledby="inspectionTitle">
+    <header><h2 id="inspectionTitle">노트 검사</h2><button type="button" id="closeNotebookInspection" aria-label="닫기">×</button></header>
     <form id="notebookInspectionForm">
       {% csrf_token %}
       <label>검사 방식
@@ -54,12 +70,25 @@
       <label id="inspectionDate" hidden>노트 날짜
         <input type="date" name="date" value="{{ today_value }}" max="{{ today_value }}">
       </label>
-      <button type="submit">대상 확인</button>
-      <button type="button" id="runNotebookInspection" hidden>텍스트 변환 시작</button>
+      <p id="inspectionSelection" role="status"></p>
+      <div class="inspection-actions">
+        <button type="button" id="pickInspectionStudents">목록에서 학생 선택</button>
+        <button type="submit" class="period-search">대상 보기</button>
+      </div>
     </form>
+  </dialog>
+  <section id="inspectionPreview" class="period-inspection" hidden aria-labelledby="inspectionPreviewTitle">
+    <header><h2 id="inspectionPreviewTitle">검사 대상</h2>
+      <div class="inspection-actions">
+        <button type="button" id="resetNotebookInspection">전체 목록으로</button>
+        <button type="button" class="period-search" id="runNotebookInspection" hidden>텍스트 변환 시작</button>
+      </div>
+    </header>
+    <p id="inspectionCriteria"></p>
     <p id="inspectionStatus" role="status"></p>
     <div id="inspectionResults"></div>
   </section>
+  <div id="periodOverview">
   {% if date_error %}<p class="period-error" role="alert">{{ date_error }}</p>{% else %}<p class="period-summary">노트 날짜 {{ start_value }} ~ {{ end_value }} · 대상 학생 {{ total_students }}명{% if selected_class %} · 현재 {{ selected_class.0 }}학년 {{ selected_class.1 }}반 {{ student_groups|length }}명{% endif %} · 제출 사진 {{ page_count }}장</p>{% endif %}
   {% if not date_error %}<div class="period-board">
     {% for group in student_groups %}
@@ -77,6 +106,7 @@
     {% for class_key in class_page.paginator.object_list %}{% if forloop.counter == class_page.number %}<span class="current" aria-current="page">{{ class_key.0 }}학년 {{ class_key.1 }}반</span>{% else %}<a href="{{ page_query_prefix }}{{ forloop.counter }}">{{ class_key.0 }}학년 {{ class_key.1 }}반</a>{% endif %}{% endfor %}
     {% if class_page.has_next %}<a href="{{ page_query_prefix }}{{ class_page.next_page_number }}">다음 반 →</a>{% endif %}
   </nav>{% endif %}{% endif %}
+  </div>
 </main>
 <dialog class="period-dialog" id="periodPreview" aria-label="노트 사진 미리보기"><div class="period-dialog-head"><div><h2 id="periodPreviewTitle"></h2><p id="periodPreviewMeta"></p></div><button type="button" data-period-close aria-label="닫기">×</button></div><div class="period-dialog-stage"><img id="periodPreviewImage" alt="학생 노트 사진"></div><div class="period-dialog-foot"><div><button type="button" data-period-previous>← 이전 사진</button><span id="periodPreviewPosition"></span><button type="button" data-period-next>다음 사진 →</button></div><a id="periodPreviewDetail" href="#">상세 페이지</a></div></dialog>
 <script>
@@ -91,6 +121,12 @@
   const status = document.getElementById('inspectionStatus');
   const results = document.getElementById('inspectionResults');
   const students = [...document.querySelectorAll('.period-student-select')];
+  const preview = document.getElementById('inspectionPreview');
+  const overview = document.getElementById('periodOverview');
+  const selection = document.getElementById('inspectionSelection');
+  const back = document.getElementById('resetNotebookInspection');
+  const pick = document.getElementById('pickInspectionStudents');
+  const cards = new Map();
   let plan;
 
   const request = async (data, id) => {
@@ -109,33 +145,96 @@
     const mode = form.elements.mode.value;
     document.getElementById('inspectionSubject').hidden = mode !== 'subject';
     document.getElementById('inspectionDate').hidden = mode !== 'date';
-    status.textContent = mode === 'student' ? '오늘 제출분을 검사할 학생을 목록에서 선택해 주세요.' : '';
+    pick.hidden = mode !== 'student';
+    const count = students.filter(box => box.checked).length;
+    selection.textContent = mode === 'student'
+      ? (count ? `선택 학생 ${count}명 · 오늘 제출분` : '목록에서 오늘 제출분을 검사할 학생을 선택해 주세요.')
+      : '';
   }
 
   function setBusy(busy) {
-    for (const control of [...form.elements, ...students, toggle]) control.disabled = busy;
+    for (const control of [...form.elements, ...students, toggle, start, back]) control.disabled = busy;
   }
 
-  toggle.addEventListener('click', () => {
-    panel.hidden = !panel.hidden;
-    toggle.setAttribute('aria-expanded', String(!panel.hidden));
+  function showOverview() {
+    preview.hidden = true;
+    overview.hidden = false;
+  }
+
+  toggle.addEventListener('click', () => panel.showModal());
+  document.getElementById('closeNotebookInspection').addEventListener('click', () => panel.close());
+  pick.addEventListener('click', () => {
+    showOverview();
+    panel.close();
+    students[0]?.focus();
   });
+  back.addEventListener('click', () => {
+    showOverview();
+    toggle.focus();
+  });
+
+  function renderTargets(pages) {
+    const groups = new Map();
+    cards.clear();
+    results.replaceChildren();
+    for (const page of pages) {
+      if (!groups.has(page.student)) {
+        const group = document.createElement('section');
+        group.className = 'inspection-group';
+        const heading = document.createElement('h3');
+        heading.textContent = page.student;
+        const grid = document.createElement('div');
+        grid.className = 'inspection-cards';
+        group.append(heading, grid);
+        results.append(group);
+        groups.set(page.student, grid);
+      }
+      const card = document.createElement('article');
+      card.className = 'inspection-card';
+      const subject = document.createElement('strong');
+      subject.textContent = page.subject;
+      card.append(subject);
+      if (page.image) {
+        const link = document.createElement('a');
+        link.href = page.image;
+        link.target = '_blank';
+        link.rel = 'noopener';
+        const image = document.createElement('img');
+        image.src = page.image;
+        image.loading = 'lazy';
+        image.alt = `${page.student} ${page.subject} 노트`;
+        link.append(image);
+        card.append(link);
+      }
+      groups.get(page.student).append(card);
+      cards.set(page.id, card);
+    }
+  }
+
   form.addEventListener('change', resetPlan);
   students.forEach(box => box.addEventListener('change', resetPlan));
   form.addEventListener('submit', async event => {
     event.preventDefault();
     resetPlan();
-    results.replaceChildren();
     const data = new FormData(form);
     for (const box of students.filter(box => box.checked)) data.append('students', box.value);
     setBusy(true);
     try {
       const {pages} = await request(data);
       plan = {pages, data};
+      renderTargets(pages);
+      const mode = data.get('mode');
+      const criteria = mode === 'student' ? `오늘 · 선택 학생 ${data.getAll('students').length}명`
+        : mode === 'subject' ? `오늘 · ${data.get('subject')}` : data.get('date');
+      document.getElementById('inspectionCriteria').textContent = `${criteria} · 노트 ${pages.length}장`;
+      preview.hidden = false;
+      overview.hidden = true;
+      panel.close();
+      back.focus();
       start.hidden = !pages.length;
       status.textContent = pages.length ? `검사 대상 ${pages.length}장 · 새 OCR 변환에는 비용이 발생할 수 있습니다.` : '선택한 조건에 제출된 노트가 없습니다.';
     } catch (error) {
-      status.textContent = error.message;
+      selection.textContent = error.message;
     } finally {
       setBusy(false);
     }
@@ -152,7 +251,7 @@
         const result = document.createElement('details');
         const title = document.createElement('summary');
         const content = document.createElement('pre');
-        title.textContent = `${page.student__name} · ${page.notebook__subject} · 노트 ${page.id}`;
+        title.textContent = 'OCR 결과';
         try {
           const {text} = await request(data, page.id);
           content.textContent = text;
@@ -162,7 +261,7 @@
           content.textContent = error.message;
         }
         result.append(title, content);
-        results.append(result);
+        cards.get(page.id).append(result);
       }
       status.textContent = `완료 ${pages.length - failures}장 · 실패 ${failures}장`;
     } finally {

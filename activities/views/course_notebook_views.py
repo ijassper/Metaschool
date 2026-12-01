@@ -326,9 +326,19 @@ def _period_notebook_inspection(request, today):
     ).filter(effective_note_date=note_date)
     page_id = request.POST.get('page_id')
     if not page_id:
-        return JsonResponse({'pages': list(pages.order_by(
+        ordered_pages = pages.select_related('student', 'notebook').order_by(
             'student__grade', 'student__class_no', 'student__number', 'notebook__subject', 'id',
-        ).values('id', 'student__name', 'notebook__subject'))})
+        )
+        return JsonResponse({'pages': [
+            {
+                'id': page.id,
+                'student': f'{page.student.grade}학년 {page.student.class_no}반 '
+                           f'{page.student.number}번 {page.student.name}',
+                'subject': page.notebook.subject,
+                'image': (page.processed_image or page.image).url if page.processed_image or page.image else '',
+            }
+            for page in ordered_pages
+        ]})
     if not page_id.isascii() or not page_id.isdigit():
         return JsonResponse({'message': '노트 번호가 올바르지 않습니다.'}, status=400)
     with transaction.atomic():
