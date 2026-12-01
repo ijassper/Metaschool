@@ -36,6 +36,12 @@
 .inspection-card{min-width:0;padding:6px;background:#fff;border:1px solid #e7daeb;border-radius:9px}
 .inspection-card img{display:block;width:100%;aspect-ratio:3/4;object-fit:contain;background:#faf7fb}
 .inspection-card a{display:block}
+.inspection-results-visible .inspection-cards{grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr))}
+.inspection-results-visible .inspection-pair{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:10px;margin-top:6px}
+.inspection-text{min-width:0;padding:10px;border:1px solid #e7daeb;border-radius:8px;background:#faf7fb}
+.inspection-text h4{font-size:.86rem;margin:0 0 6px;font-weight:800}
+.inspection-text pre{max-height:min(65vh,420px);overflow:auto;margin:0;font:inherit;font-size:.9rem}
+@media(max-width:560px){.inspection-results-visible .inspection-pair{grid-template-columns:1fr}}
 </style>
 <main class="period-shell">
   <header class="period-header"><div><a class="period-back" href="{% url 'course_notebook_list' %}">← 교과 수업 노트 목록</a><h1>날짜별 노트 열람</h1><p>선택한 날짜에 학생별로 제출된 모든 교과 수업 노트를 확인합니다.</p></div></header>
@@ -177,6 +183,7 @@
     const groups = new Map();
     cards.clear();
     results.replaceChildren();
+    results.classList.remove('inspection-results-visible');
     for (const page of pages) {
       if (!groups.has(page.student)) {
         const group = document.createElement('section');
@@ -194,6 +201,8 @@
       const subject = document.createElement('strong');
       subject.textContent = page.subject;
       card.append(subject);
+      const pair = document.createElement('div');
+      pair.className = 'inspection-pair';
       if (page.image) {
         const link = document.createElement('a');
         link.href = page.image;
@@ -204,10 +213,15 @@
         image.loading = 'lazy';
         image.alt = `${page.student} ${page.subject} 노트`;
         link.append(image);
-        card.append(link);
+        pair.append(link);
+      } else {
+        const missing = document.createElement('p');
+        missing.textContent = '노트 이미지 없음';
+        pair.append(missing);
       }
+      card.append(pair);
       groups.get(page.student).append(card);
-      cards.set(page.id, card);
+      cards.set(page.id, pair);
     }
   }
 
@@ -243,15 +257,20 @@
     if (!plan) return;
     const {pages, data} = plan;
     start.hidden = true;
+    results.classList.add('inspection-results-visible');
     setBusy(true);
     let failures = 0;
     try {
       for (const [index, page] of pages.entries()) {
         status.textContent = `${index + 1} / ${pages.length}장 처리 중`;
-        const result = document.createElement('details');
-        const title = document.createElement('summary');
+        const result = document.createElement('section');
+        result.className = 'inspection-text';
+        const title = document.createElement('h4');
         const content = document.createElement('pre');
-        title.textContent = 'OCR 결과';
+        title.textContent = '변환된 텍스트';
+        content.textContent = '변환 중…';
+        result.append(title, content);
+        cards.get(page.id).append(result);
         try {
           const {text} = await request(data, page.id);
           content.textContent = text;
@@ -260,8 +279,6 @@
           title.textContent += ' · 실패';
           content.textContent = error.message;
         }
-        result.append(title, content);
-        cards.get(page.id).append(result);
       }
       status.textContent = `완료 ${pages.length - failures}장 · 실패 ${failures}장`;
     } finally {

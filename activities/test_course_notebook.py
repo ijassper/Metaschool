@@ -10,6 +10,7 @@ from unittest.mock import patch
 from pathlib import Path
 import json
 import io
+from tempfile import TemporaryDirectory
 from datetime import date, datetime
 
 from PIL import Image
@@ -978,6 +979,28 @@ class CourseNotebookPeriodReviewTests(TestCase):
         self.assertEqual(self.client.post(url, {
             'mode': 'date', 'date': '2026-11-05', 'page_id': private_page.id,
         }).status_code, 404)
+
+    def test_inspection_persists_vision_text_and_reuses_it(self):
+        page = CourseNotebookPage.objects.get(notebook=self.notebooks[0])
+        page.note_date = timezone.localdate()
+        buffer = io.BytesIO()
+        Image.new('RGB', (120, 160), 'white').save(buffer, format='JPEG')
+        url = reverse('course_notebook_period_review')
+        selection = {'mode': 'student', 'students': [self.student.id], 'page_id': page.id}
+        with TemporaryDirectory() as media_root, override_settings(MEDIA_ROOT=media_root):
+            page.image.save('inspection.jpg', SimpleUploadedFile('inspection.jpg', buffer.getvalue()))
+            with (
+                patch('activities.views.course_notebook_views._config_value', return_value='test-key'),
+                patch('activities.course_notebook_processing._config_value', return_value='test-key'),
+                patch('activities.course_notebook_processing._google_vision_ocr',
+                      return_value=('변환된 노트', {}, None)) as vision,
+            ):
+                self.assertEqual(self.client.post(url, selection).json()['text'], '변환된 노트')
+                page.refresh_from_db()
+                self.assertEqual(page.ocr_raw_text, '변환된 노트')
+                self.assertEqual(page.ocr_provider, 'google-vision')
+                self.assertEqual(self.client.post(url, selection).json()['text'], '변환된 노트')
+                vision.assert_called_once()
 
     def test_invalid_period_shows_error_without_results(self):
         response = self.client.get(reverse('course_notebook_period_review'), {
