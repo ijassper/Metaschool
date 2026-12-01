@@ -13,8 +13,8 @@ OCR_PROMPT = (
 )
 
 MODELS = {
-    'gemini-2.5-flash-lite': {'provider': 'gemini', 'input_usd_per_million': 0.10, 'output_usd_per_million': 0.40},
-    'gpt-4.1-nano': {'provider': 'openai', 'input_usd_per_million': 0.10, 'output_usd_per_million': 0.40},
+    'gemini-3.5-flash-lite': {'provider': 'gemini', 'input_usd_per_million': 0.30, 'output_usd_per_million': 2.50},
+    'gpt-5.6-luna': {'provider': 'openai', 'input_usd_per_million': 0.20, 'output_usd_per_million': 1.20},
 }
 
 
@@ -46,30 +46,33 @@ def compare_notebook_image(image_data, model, api_key):
         ).strip()
         usage = payload.get('usageMetadata') or {}
         input_tokens = usage.get('promptTokenCount', 0)
-        output_tokens = usage.get('candidatesTokenCount', 0)
+        output_tokens = max(0, usage.get('totalTokenCount', 0) - input_tokens) if usage.get('totalTokenCount') is not None else usage.get('candidatesTokenCount', 0)
     else:
         response = requests.post(
-            'https://api.openai.com/v1/chat/completions',
+            'https://api.openai.com/v1/responses',
             headers={'Authorization': f'Bearer {api_key}'},
             json={
                 'model': model,
-                'messages': [{'role': 'user', 'content': [
-                    {'type': 'text', 'text': OCR_PROMPT},
-                    {'type': 'image_url', 'image_url': {
-                        'url': f'data:image/jpeg;base64,{encoded}', 'detail': 'high',
-                    }},
+                'input': [{'role': 'user', 'content': [
+                    {'type': 'input_text', 'text': OCR_PROMPT},
+                    {'type': 'input_image', 'image_url': f'data:image/jpeg;base64,{encoded}', 'detail': 'original'},
                 ]}],
-                'temperature': 0,
-                'max_tokens': 3000,
+                'reasoning': {'effort': 'none'},
+                'max_output_tokens': 3000,
             },
             timeout=120,
         )
         response.raise_for_status()
         payload = response.json()
-        text = (payload.get('choices') or [{}])[0].get('message', {}).get('content', '').strip()
+        text = '\n'.join(
+            item.get('text', '')
+            for output in payload.get('output', [])
+            for item in output.get('content', [])
+            if item.get('type') == 'output_text'
+        ).strip()
         usage = payload.get('usage') or {}
-        input_tokens = usage.get('prompt_tokens', 0)
-        output_tokens = usage.get('completion_tokens', 0)
+        input_tokens = usage.get('input_tokens', 0)
+        output_tokens = usage.get('output_tokens', 0)
     if not text:
         raise RuntimeError('모델이 읽을 수 있는 텍스트를 반환하지 않았습니다.')
     rates = MODELS[model]

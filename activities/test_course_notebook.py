@@ -34,23 +34,23 @@ class CourseNotebookUiTests(SimpleTestCase):
             'usageMetadata': {'promptTokenCount': 1000, 'candidatesTokenCount': 500},
         }
 
-        result = compare_notebook_image(b'jpeg', 'gemini-2.5-flash-lite', 'test-key')
+        result = compare_notebook_image(b'jpeg', 'gemini-3.5-flash-lite', 'test-key')
 
         self.assertEqual(result['text'], '첫 줄\n둘째 줄')
-        self.assertEqual(result['estimated_cost_usd'], .0003)
+        self.assertEqual(result['estimated_cost_usd'], .00155)
         self.assertEqual(post.call_args.kwargs['headers']['x-goog-api-key'], 'test-key')
 
     @patch('activities.course_notebook_ai_ocr.requests.post')
     def test_openai_ocr_comparison_returns_transcription_and_billed_cost(self, post):
         post.return_value.json.return_value = {
-            'choices': [{'message': {'content': '첫 줄'}}],
-            'usage': {'prompt_tokens': 1000, 'completion_tokens': 500},
+            'output': [{'content': [{'type': 'output_text', 'text': '첫 줄'}]}],
+            'usage': {'input_tokens': 1000, 'output_tokens': 500},
         }
 
-        result = compare_notebook_image(b'jpeg', 'gpt-4.1-nano', 'test-key')
+        result = compare_notebook_image(b'jpeg', 'gpt-5.6-luna', 'test-key')
 
         self.assertEqual(result['text'], '첫 줄')
-        self.assertEqual(result['estimated_cost_usd'], .0003)
+        self.assertEqual(result['estimated_cost_usd'], .0008)
         self.assertEqual(post.call_args.kwargs['headers']['Authorization'], 'Bearer test-key')
 
     def test_aggregated_notebook_dates_accept_strings_and_date_objects(self):
@@ -606,7 +606,7 @@ class CourseNotebookSubmissionStatusTests(TestCase):
         page.note_date = date(2026, 11, 4)
         page.save(update_fields=['note_date'])
         url = reverse('course_notebook_teacher_ai_ocr_preview', args=[self.notebook.id])
-        body = {'page_id': page.id, 'note_date': '2026-11-04', 'model': 'gemini-2.5-flash-lite'}
+        body = {'page_id': page.id, 'note_date': '2026-11-04', 'model': 'gemini-3.5-flash-lite'}
 
         response = self.client.post(url, body)
 
