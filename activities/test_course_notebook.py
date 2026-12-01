@@ -957,6 +957,28 @@ class CourseNotebookPeriodReviewTests(TestCase):
         self.assertEqual(second.context['student_groups'][0]['student'], other_class_student)
         self.assertContains(second, '이전 반')
 
+    def test_inspection_scopes_pages_and_reuses_saved_text(self):
+        url = reverse('course_notebook_period_review')
+        page = CourseNotebookPage.objects.get(notebook=self.notebooks[0])
+        page.note_date = timezone.localdate()
+        page.ocr_corrected_text = '검토한 텍스트'
+        page.save(update_fields=['note_date', 'ocr_corrected_text'])
+        student_selection = {'mode': 'student', 'students': [self.student.id]}
+        subject_selection = {'mode': 'subject', 'subject': '국어'}
+        for selection in (student_selection, subject_selection):
+            response = self.client.post(url, selection)
+            self.assertEqual([item['id'] for item in response.json()['pages']], [page.id])
+        self.assertEqual(self.client.post(url, {
+            **student_selection, 'page_id': page.id,
+        }).json()['text'], '검토한 텍스트')
+        self.assertEqual(self.client.post(url, {
+            'mode': 'date', 'date': '2026-11-05', 'page_id': page.id,
+        }).status_code, 404)
+        private_page = CourseNotebookPage.objects.get(notebook=self.notebooks[2])
+        self.assertEqual(self.client.post(url, {
+            'mode': 'date', 'date': '2026-11-05', 'page_id': private_page.id,
+        }).status_code, 404)
+
     def test_invalid_period_shows_error_without_results(self):
         response = self.client.get(reverse('course_notebook_period_review'), {
             'start_date': '2026-11-08', 'end_date': '2026-11-01',

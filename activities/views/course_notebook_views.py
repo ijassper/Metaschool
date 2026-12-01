@@ -297,12 +297,75 @@ def course_notebook_list(request):
     return render(request, 'activities/course_notebook_list.html', {'notebooks': notebooks})
 
 
+def _period_notebook_inspection(request, today):
+    mode = request.POST.get('mode')
+    note_date = today
+    pages = CourseNotebookPage.objects.filter(
+        notebook__teacher=request.user,
+        notebook__target_students__id=F('student_id'),
+    )
+    if mode == 'student':
+        student_ids = request.POST.getlist('students')
+        if not student_ids or any(not value.isascii() or not value.isdigit() for value in student_ids):
+            return JsonResponse({'message': '검사할 학생을 선택해 주세요.'}, status=400)
+        pages = pages.filter(student_id__in=student_ids)
+    elif mode == 'subject':
+        subject = request.POST.get('subject')
+        if not subject:
+            return JsonResponse({'message': '검사할 과목을 선택해 주세요.'}, status=400)
+        pages = pages.filter(notebook__subject=subject)
+    elif mode == 'date':
+        note_date = _parse_notebook_date(request.POST.get('date'))
+        if not note_date or note_date > today:
+            return JsonResponse({'message': '오늘 또는 이전 날짜를 선택해 주세요.'}, status=400)
+    else:
+        return JsonResponse({'message': '검사 방식을 선택해 주세요.'}, status=400)
+
+    pages = pages.annotate(
+        effective_note_date=Coalesce('note_date', TruncDate('created_at')),
+    ).filter(effective_note_date=note_date)
+    page_id = request.POST.get('page_id')
+    if not page_id:
+        return JsonResponse({'pages': list(pages.order_by(
+            'student__grade', 'student__class_no', 'student__number', 'notebook__subject', 'id',
+        ).values('id', 'student__name', 'notebook__subject'))})
+    if not page_id.isascii() or not page_id.isdigit():
+        return JsonResponse({'message': '노트 번호가 올바르지 않습니다.'}, status=400)
+    with transaction.atomic():
+        page = get_object_or_404(pages.select_for_update(), pk=page_id)
+        existing_text = page.ocr_corrected_text or (
+            page.ocr_raw_text if page.ocr_status in {
+                CourseNotebookPage.OcrStatus.COMPLETED, CourseNotebookPage.OcrStatus.NEEDS_REVIEW,
+                CourseNotebookPage.OcrStatus.REVIEWED,
+            } else ''
+        )
+        if existing_text:
+            return JsonResponse({'text': existing_text})
+        if (page.ocr_status == CourseNotebookPage.OcrStatus.PROCESSING
+                and page.ocr_processed_at
+                and page.ocr_processed_at > timezone.now() - timedelta(minutes=5)):
+            return JsonResponse({'message': '이미 변환 중입니다.'}, status=409)
+        page.ocr_status = CourseNotebookPage.OcrStatus.PROCESSING
+        page.ocr_processed_at = timezone.now()
+        page.save(update_fields=['ocr_status', 'ocr_processed_at'])
+    try:
+        page = process_course_notebook_page(page)
+    except (OSError, ValueError):
+        CourseNotebookPage.objects.filter(pk=page.pk).update(ocr_status=CourseNotebookPage.OcrStatus.FAILED)
+        return JsonResponse({'message': '노트 사진을 읽을 수 없습니다.'}, status=422)
+    if page.ocr_status == CourseNotebookPage.OcrStatus.FAILED:
+        return JsonResponse({'message': 'OCR 변환에 실패했습니다. OCR 설정 또는 사진을 확인해 주세요.'}, status=422)
+    return JsonResponse({'text': page.ocr_corrected_text or page.ocr_raw_text})
+
+
 @login_required
 @teacher_required
-@require_http_methods(['GET'])
+@require_http_methods(['GET', 'POST'])
 def course_notebook_period_review(request):
     """Review every target student's notebooks for a selected note-date range."""
     today = timezone.localdate()
+    if request.method == 'POST':
+        return _period_notebook_inspection(request, today)
     start_value = request.GET.get('start_date', today.isoformat()).strip()
     end_value = request.GET.get('end_date', today.isoformat()).strip()
     start_date = _parse_notebook_date(start_value)
@@ -315,9 +378,13 @@ def course_notebook_period_review(request):
 
     notebooks = sorted(CourseNotebook.objects.filter(teacher=request.user),
                        key=lambda notebook: (notebook.subject, notebook.title, notebook.id))
-    notebook_ids = {notebook.id for notebook in notebooks}
+    subjects = sorted({notebook.subject for notebook in notebooks})
     notebook_value = request.GET.get('notebook', '').strip()
-    selected_notebook_id = int(notebook_value) if notebook_value.isdigit() and int(notebook_value) in notebook_ids else None
+    selected_subject = request.GET.get('subject', '').strip()
+    if not selected_subject:
+        selected_subject = next((note.subject for note in notebooks if str(note.id) == notebook_value), '')
+    if selected_subject not in subjects:
+        selected_subject = ''
     grade_value = request.GET.get('grade', '').strip()
     class_value = request.GET.get('class_no', '').strip()
     search_query = request.GET.get('q', '').strip()
@@ -328,8 +395,8 @@ def course_notebook_period_review(request):
         students = students.filter(grade=int(grade_value))
     if class_value.isdigit():
         students = students.filter(class_no=int(class_value))
-    if selected_notebook_id:
-        students = students.filter(course_notebooks__id=selected_notebook_id)
+    if selected_subject:
+        students = students.filter(course_notebooks__teacher=request.user, course_notebooks__subject=selected_subject)
     for token in search_query.split():
         match = Q(name__icontains=token)
         if token.isdigit():
@@ -347,7 +414,7 @@ def course_notebook_period_review(request):
     total_students = students.count()
     student_ids = [student.id for student in page_students]
     visible_notebooks = [notebook for notebook in notebooks
-                         if not selected_notebook_id or notebook.id == selected_notebook_id]
+                         if not selected_subject or notebook.subject == selected_subject]
     target_notebooks = {student_id: set() for student_id in student_ids}
     if student_ids and visible_notebooks:
         for notebook_id, student_id in CourseNotebook.objects.filter(
@@ -388,7 +455,7 @@ def course_notebook_period_review(request):
             })
 
     review_params = [('start_date', start_value), ('end_date', end_value)]
-    for key, value in (('notebook', selected_notebook_id), ('grade', grade_value),
+    for key, value in (('subject', selected_subject), ('grade', grade_value),
                        ('class_no', class_value), ('q', search_query)):
         if value:
             review_params.append((key, value))
@@ -396,7 +463,15 @@ def course_notebook_period_review(request):
     current_review_params = [*review_params, ('page', class_page.number)]
     return render(request, 'activities/course_notebook_period_review.html', {
         'notebooks': notebooks,
-        'selected_notebook_id': selected_notebook_id,
+        'subjects': subjects,
+        'selected_subject': selected_subject,
+        'today_value': today.isoformat(),
+        'inspection_subjects': list(CourseNotebookPage.objects.filter(
+            notebook__teacher=request.user,
+            notebook__target_students__id=F('student_id'),
+        ).annotate(effective_note_date=Coalesce('note_date', TruncDate('created_at'))).filter(
+            effective_note_date=today,
+        ).order_by('notebook__subject').values_list('notebook__subject', flat=True).distinct()),
         'grades': grades,
         'classes': classes,
         'grade_value': grade_value,
@@ -870,7 +945,7 @@ def course_notebook_teacher_page(request, notebook_id, student_id, page_id):
     student_index = student_ids_with_pages.index(student.id)
     from_period = request.GET.get('from') == 'period'
     period_filters = [(key, request.GET[key]) for key in (
-        'start_date', 'end_date', 'notebook', 'grade', 'class_no', 'q', 'page',
+        'start_date', 'end_date', 'notebook', 'subject', 'grade', 'class_no', 'q', 'page',
     ) if request.GET.get(key)]
     return render(request, 'activities/course_notebook_teacher_page.html', {
         'notebook': notebook, 'student': student, 'page': page,
