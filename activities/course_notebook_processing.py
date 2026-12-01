@@ -205,7 +205,8 @@ def _simplify_google_layout(annotation):
 
 def _google_vision_ocr(data, api_key):
     response = requests.post(
-        f'https://vision.googleapis.com/v1/images:annotate?key={api_key}',
+        'https://vision.googleapis.com/v1/images:annotate',
+        headers={'x-goog-api-key': api_key},
         json={'requests': [{
             'image': {'content': base64.b64encode(data).decode('ascii')},
             'features': [{'type': 'DOCUMENT_TEXT_DETECTION'}],
@@ -213,7 +214,8 @@ def _google_vision_ocr(data, api_key):
         }]},
         timeout=120,
     )
-    response.raise_for_status()
+    if not response.ok:
+        raise RuntimeError(f'Google Cloud Vision API가 HTTP {response.status_code}를 반환했습니다.')
     payload = response.json()
     item = (payload.get('responses') or [{}])[0]
     if item.get('error'):
@@ -229,7 +231,7 @@ def _google_vision_ocr(data, api_key):
     )
 
 
-def process_course_notebook_page(page):
+def process_course_notebook_page(page, *, vision_only=False):
     original = _read_original(page)
     source_hash = hashlib.sha256(original).hexdigest()
     if (
@@ -263,6 +265,8 @@ def process_course_notebook_page(page):
             text, layout, confidence = _google_vision_ocr(corrected, vision_key)
             provider, model = 'google-vision', 'DOCUMENT_TEXT_DETECTION'
             usage = {'billable_images': 1, 'estimated_unit_cost_usd': '0.0015'}
+        elif vision_only:
+            raise RuntimeError('시스템 설정 센터에 Google Vision API 키를 등록해 주세요.')
         elif openai_keys:
             instruction = (
                 '한국 학생이 손글씨로 작성한 교과 수업 노트입니다. 보이는 글자를 읽기 순서대로 정확히 옮기세요. '

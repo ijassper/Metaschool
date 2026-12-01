@@ -55,7 +55,7 @@ def compare_notebook_image(image_data, model, api_key):
                 'model': model,
                 'input': [{'role': 'user', 'content': [
                     {'type': 'input_text', 'text': OCR_PROMPT},
-                    {'type': 'input_image', 'image_url': f'data:image/jpeg;base64,{encoded}', 'detail': 'original'},
+                    {'type': 'input_image', 'image_url': f'data:image/jpeg;base64,{encoded}', 'detail': 'high'},
                 ]}],
                 'reasoning': {'effort': 'none'},
                 'max_output_tokens': 3000,

@@ -351,6 +351,8 @@ def _period_notebook_inspection(request, today):
         )
         if existing_text:
             return JsonResponse({'text': existing_text})
+        if not _config_value('GOOGLE_VISION_API_KEY'):
+            return JsonResponse({'message': '시스템 설정 센터에 Google Vision API 키를 등록해 주세요.'}, status=422)
         if (page.ocr_status == CourseNotebookPage.OcrStatus.PROCESSING
                 and page.ocr_processed_at
                 and page.ocr_processed_at > timezone.now() - timedelta(minutes=5)):
@@ -359,12 +361,15 @@ def _period_notebook_inspection(request, today):
         page.ocr_processed_at = timezone.now()
         page.save(update_fields=['ocr_status', 'ocr_processed_at'])
     try:
-        page = process_course_notebook_page(page)
+        page = process_course_notebook_page(page, vision_only=True)
     except (OSError, ValueError):
         CourseNotebookPage.objects.filter(pk=page.pk).update(ocr_status=CourseNotebookPage.OcrStatus.FAILED)
         return JsonResponse({'message': '노트 사진을 읽을 수 없습니다.'}, status=422)
     if page.ocr_status == CourseNotebookPage.OcrStatus.FAILED:
-        return JsonResponse({'message': 'OCR 변환에 실패했습니다. OCR 설정 또는 사진을 확인해 주세요.'}, status=422)
+        http_error = re.fullmatch(r'Google Cloud Vision API가 HTTP (\d{3})를 반환했습니다\.', page.ocr_error)
+        if http_error:
+            return JsonResponse({'message': http_error[0]}, status=422)
+        return JsonResponse({'message': 'Google Cloud Vision 변환에 실패했습니다. 사진 또는 API 설정을 확인해 주세요.'}, status=422)
     return JsonResponse({'text': page.ocr_corrected_text or page.ocr_raw_text})
 
 
@@ -846,7 +851,7 @@ def course_notebook_teacher_ai_ocr_preview(request, notebook_id):
     if page_date != selected_date:
         return JsonResponse({'message': '선택한 날짜의 노트가 아닙니다.'}, status=400)
     key_name = 'GOOGLE_API_KEY' if MODELS[model]['provider'] == 'gemini' else 'OPENAI_API_KEY'
-    api_key = _config_value(key_name).split(',')[0].strip()
+    api_key = next((key.strip() for key in _config_value(key_name).split(',') if key.strip()), '')
     if not api_key:
         return JsonResponse({'message': f'시스템 설정 센터에 {key_name}가 없습니다.'}, status=422)
     try:
@@ -877,6 +882,10 @@ def course_notebook_teacher_ai_ocr_preview(request, notebook_id):
             elif any(word in body for word in ('rate limit', 'too many requests', 'requests per minute')):
                 detail = ' (요청 속도 제한)'
         return JsonResponse({'message': f'{model} API가 HTTP {status}{detail}를 반환했습니다. API 권한과 사용량을 확인해 주세요.'}, status=422)
+    except requests.Timeout:
+        return JsonResponse({'message': f'{model} API 응답 시간이 초과됐습니다.'}, status=504)
+    except requests.ConnectionError:
+        return JsonResponse({'message': f'서버에서 {model} API에 연결하지 못했습니다.'}, status=502)
     except Exception:
         return JsonResponse({'message': f'{model} 변환에 실패했습니다. API 권한과 서버 로그를 확인해 주세요.'}, status=422)
     return JsonResponse(result)

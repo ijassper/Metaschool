@@ -232,7 +232,7 @@
       panel.close();
       back.focus();
       start.hidden = !pages.length;
-      status.textContent = pages.length ? `검사 대상 ${pages.length}장 · 새 OCR 변환에는 비용이 발생할 수 있습니다.` : '선택한 조건에 제출된 노트가 없습니다.';
+      status.textContent = pages.length ? '새 변환에는 Google Cloud Vision을 사용합니다. 무료 사용량을 넘으면 비용이 발생할 수 있습니다.' : '선택한 조건에 제출된 노트가 없습니다.';
     } catch (error) {
       selection.textContent = error.message;
     } finally {
