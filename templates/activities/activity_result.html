@@ -607,7 +607,7 @@
     .answer-history-score-select { min-width:94px; }
     .answer-history-body { padding:16px 17px 18px; border-top:1px solid #eadfed; }
     .answer-history-content { min-height:180px; padding:16px; border:1px solid #e4e0e6; border-radius:12px; white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.75; }
-    .answer-history-count { margin:0 0 6px; color:#704080; font-size:.9rem; font-weight:800; }
+    .answer-history-count { margin-inline-start:8px; color:#704080; font-size:.9rem; font-weight:800; white-space:nowrap; }
     .answer-history-actions { display:flex; justify-content:flex-end; margin-top:12px; }
     .answer-history-print { border:1px solid #b970c7; border-radius:999px; padding:8px 14px; background:#fff; color:#7f3f92; font-weight:800; cursor:pointer; }
     .answer-history-print:hover { background:#f7ebfa; }
@@ -892,6 +892,7 @@
             toggle.className = 'answer-history-toggle';
             toggle.setAttribute('aria-expanded', 'true');
             toggle.innerHTML = `<span class="answer-history-toggle-main"><span class="answer-history-title">${escapeHtml(version.title)}</span><span class="answer-history-date">${escapeHtml(version.submitted_at || '-')} 제출</span></span><i class="bi bi-chevron-down answer-history-chevron" aria-hidden="true"></i>`;
+            toggle.querySelector('.answer-history-title').append(createAnswerCharacterCount(version.content));
             const body = document.createElement('div');
             body.className = 'answer-history-body';
             body.hidden = false;
@@ -906,7 +907,7 @@
             printButton.innerHTML = '<i class="bi bi-printer me-1"></i> 이 글쓰기 인쇄';
             printButton.addEventListener('click', () => saveAnswerModalAsPdf(index));
             actions.append(printButton);
-            body.append(createAnswerCharacterCount(version.content), content, actions);
+            body.append(content, actions);
             toggle.addEventListener('click', () => {
                 const willOpen = toggle.getAttribute('aria-expanded') !== 'true';
                 toggle.setAttribute('aria-expanded', String(willOpen));
@@ -1003,9 +1004,9 @@
     }
 
     function createAnswerCharacterCount(value) {
-        const count = document.createElement('p');
+        const count = document.createElement('span');
         count.className = 'answer-history-count';
-        count.textContent = `글자 수 ${answerPreviewCharacterCount(value).toLocaleString('ko-KR')}자`;
+        count.textContent = `${answerPreviewCharacterCount(value).toLocaleString('ko-KR')}자`;
         return count;
     }
 
@@ -1085,8 +1086,9 @@
                 const versionContent = document.createElement('div');
                 versionContent.className = 'answer-hover-preview__version-content';
                 versionContent.textContent = version.content || '백지 제출';
+                versionTitle.append(createAnswerCharacterCount(version.content));
                 versionHead.append(versionTitle, versionScore, versionDate);
-                section.append(versionHead, createAnswerCharacterCount(version.content), versionContent);
+                section.append(versionHead, versionContent);
                 versions.append(section);
             });
             positionAnswerHoverPreview(buttonEl);
@@ -1209,8 +1211,7 @@
             </section>`;
         const writingBoxes = versions.map((version) => `
             <section class="print-section print-writing-section">
-                <div class="print-writing-heading"><h3>${escapeHtml(version.title)}</h3><span>${escapeHtml(version.submitted_at || '-')} 제출</span></div>
-                <div class="print-answer-count">글자 수 ${answerPreviewCharacterCount(version.content).toLocaleString('ko-KR')}자</div>
+                <div class="print-writing-heading"><h3>${escapeHtml(version.title)} <span class="print-answer-count">${answerPreviewCharacterCount(version.content).toLocaleString('ko-KR')}자</span></h3><span>${escapeHtml(version.submitted_at || '-')} 제출</span></div>
                 <div class="print-answer-box">${escapeHtml(version.content || '백지 제출')}</div>
             </section>`).join('');
 
@@ -1258,7 +1259,7 @@
             .print-meta { margin-bottom:14px; padding:11px 13px; border:1px solid #777; background:#f8f8f8; }
             .print-meta div + div { margin-top:3px; }
             .print-student { font-size:22pt; font-weight:800; line-height:1.3; overflow-wrap:anywhere; }
-            .print-answer-count { margin-bottom:4px; font-weight:700; break-after:avoid; page-break-after:avoid; }
+            .print-answer-count { margin-inline-start:4px; font-weight:700; white-space:nowrap; }
             .print-section { margin-bottom:14px; }
             .print-section h3 { margin:0 0 7px; font-size:12pt; }
             .print-question-box, .print-answer-box { padding:14px; border:1px solid #777; white-space:pre-wrap; overflow-wrap:anywhere; box-decoration-break:clone; -webkit-box-decoration-break:clone; background-clip:padding-box; }
