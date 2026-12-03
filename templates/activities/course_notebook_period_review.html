@@ -46,6 +46,8 @@
 .period-dialog-with-ocr .period-dialog-stage{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
 @media(max-width:560px){.period-dialog-with-ocr .period-dialog-stage{grid-template-columns:1fr}}
 .period-preview-ocr-status{display:inline-block;margin-top:6px;padding:3px 8px;border-radius:8px;background:#f0e5f4;color:#674078;font-size:.8rem}
+.period-hover-preview{position:fixed;z-index:1080;pointer-events:none;margin:0;padding:6px;border:1px solid #d9c9df;border-radius:12px;background:#fff;box-shadow:0 12px 38px #22172955;box-sizing:border-box}
+.period-hover-preview img{display:block;width:100%;height:100%;object-fit:contain}
 </style>
 <main class="period-shell">
   <header class="period-header"><div><a class="period-back" href="{% url 'course_notebook_list' %}">← 교과 수업 노트 목록</a><h1>날짜별 노트 열람</h1><p>선택한 날짜에 학생별로 제출된 모든 교과 수업 노트를 확인합니다.</p></div></header>
@@ -296,6 +298,48 @@ document.getElementById('periodPreviewDetail').href=card.dataset.detail;document
     }
   });
   resetPlan();
+})();
+</script>
+<figure id="periodHoverPreview" class="period-hover-preview" hidden aria-hidden="true"><img alt=""></figure>
+<script>
+(() => {
+  if (!matchMedia('(hover: hover) and (pointer: fine)').matches) return;
+  const preview = document.getElementById('periodHoverPreview');
+  const image = preview.querySelector('img');
+  let timer;
+
+  function hide() {
+    clearTimeout(timer);
+    preview.hidden = true;
+  }
+
+  function show(thumbnail) {
+    const bounds = thumbnail.getBoundingClientRect();
+    const gap = 12;
+    const width = Math.min(620, window.innerWidth - 2 * gap);
+    const height = Math.min(860, window.innerHeight - 2 * gap);
+    const left = window.innerWidth - bounds.right >= width + 2 * gap
+      ? bounds.right + gap
+      : bounds.left >= width + 2 * gap ? bounds.left - width - gap : (window.innerWidth - width) / 2;
+    const top = Math.max(gap, Math.min(bounds.top, window.innerHeight - height - gap));
+    Object.assign(preview.style, {width: width + 'px', height: height + 'px', left: left + 'px', top: top + 'px'});
+    image.src = thumbnail.currentSrc || thumbnail.src;
+    preview.hidden = false;
+  }
+
+  for (const thumbnail of document.querySelectorAll('[data-period-page] img')) {
+    thumbnail.addEventListener('pointerenter', event => {
+      if (event.pointerType === 'touch') return;
+      hide();
+      timer = setTimeout(() => show(thumbnail), 240);
+    });
+    thumbnail.addEventListener('pointerleave', hide);
+    thumbnail.closest('[data-period-page]').addEventListener('click', hide);
+  }
+  window.addEventListener('scroll', hide, {capture: true, passive: true});
+  window.addEventListener('resize', hide);
+  window.addEventListener('blur', hide);
+  document.addEventListener('keydown', event => { if (event.key === 'Escape') hide(); });
 })();
 </script>
 {% endblock %}
