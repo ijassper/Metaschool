@@ -999,6 +999,7 @@ class CourseNotebookPeriodReviewTests(TestCase):
                 page.refresh_from_db()
                 self.assertEqual(page.ocr_raw_text, '변환된 노트')
                 self.assertEqual(page.ocr_provider, 'google-vision')
+                self.assertContains(self.client.get(url), 'data-ocr-text="변환된 노트"')
                 self.assertEqual(self.client.post(url, selection).json()['text'], '변환된 노트')
                 vision.assert_called_once()
 
