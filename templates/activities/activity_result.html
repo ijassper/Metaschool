@@ -1183,8 +1183,15 @@
         const content = preview.querySelector('.answer-hover-preview__content');
         const closeButton = preview.querySelector('.btn-close');
         const timeFormat = new Intl.DateTimeFormat('ko-KR', {
-            timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', second: '2-digit',
+            timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit',
+            hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
         });
+        function formatDraftSavedAt(value) {
+            const {year, month, day, hour, minute} = Object.fromEntries(
+                timeFormat.formatToParts(new Date(value)).map(({type, value}) => [type, value])
+            );
+            return `${year}-${month}-${day} ${hour}:${minute}`;
+        }
         let trigger = null;
         let controller;
         let refreshTimer;
@@ -1236,7 +1243,7 @@
                     return;
                 }
                 const message = data.updated_at
-                    ? `서버 답안 갱신 · ${timeFormat.format(new Date(data.updated_at))}`
+                    ? `최종 임시저장 답안 ${formatDraftSavedAt(data.updated_at)}`
                     : '저장된 답안이 아직 없습니다.';
                 showContent(message, data.content);
             } catch {
