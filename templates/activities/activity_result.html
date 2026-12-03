@@ -130,7 +130,11 @@
                             {% if item.status == '제출 완료' %}
                                 <span class="badge rounded-pill px-3 py-2" style="background: linear-gradient(135deg, #FF80B5 0%, #8E44AD 100%);">제출 완료</span>
                             {% elif item.status == '응시 중' %}
-                                <span class="badge rounded-pill px-3 py-2 bg-primary-subtle text-primary border border-primary-subtle">응시 중</span>
+                                <button type="button" class="badge rounded-pill px-3 py-2 bg-primary-subtle text-primary border border-primary-subtle"
+                                        aria-label="{{ item.student.name }} 학생 작성 중 답안 미리보기" aria-haspopup="dialog"
+                                        aria-expanded="false" aria-controls="draftAnswerPreview"
+                                        data-draft-preview-url="{% url 'activity_draft_preview' activity.id item.student.id %}"
+                                        data-student-name="{{ item.student.name }}">응시 중</button>
                             {% elif item.status == '미제출' %}
                                 <span class="badge rounded-pill px-3 py-2 bg-secondary-subtle text-secondary border">미제출</span>
                             {% elif item.status == '백지 제출' %}
@@ -463,7 +467,7 @@
     .answer-hover-preview__loading { padding:28px 12px; text-align:center; color:#8c9298; }
     .answer-hover-preview__empty { color: #8c9298; font-style: italic; }
     @media (max-width: 767.98px), (hover: none) {
-        .answer-hover-preview { display: none !important; }
+        .answer-hover-preview:not(#draftAnswerPreview) { display: none !important; }
     }
     .version-score-cell { position:relative; min-width:210px; }
     .version-score-summary { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:5px; width:100%; border:0; background:transparent; cursor:pointer; }
@@ -1099,8 +1103,7 @@
         }
     }
 
-    function positionAnswerHoverPreview(buttonEl) {
-        const preview = getAnswerHoverPreview();
+    function positionAnswerHoverPreview(buttonEl, preview = getAnswerHoverPreview()) {
         const triggerRect = buttonEl.getBoundingClientRect();
         const previewRect = preview.getBoundingClientRect();
         const gap = 10;
@@ -1154,7 +1157,143 @@
         else answerHoverCloseTimer = window.setTimeout(close, 40);
     }
 
+    function setupDraftAnswerPreview() {
+        const buttons = document.querySelectorAll('[data-draft-preview-url]');
+        if (!buttons.length) return;
+
+        const preview = document.createElement('section');
+        preview.id = 'draftAnswerPreview';
+        preview.className = 'answer-hover-preview';
+        preview.setAttribute('role', 'dialog');
+        preview.setAttribute('aria-labelledby', 'draftAnswerPreviewTitle');
+        preview.hidden = true;
+        preview.innerHTML = `
+            <header class="answer-hover-preview__header">
+                <h2 id="draftAnswerPreviewTitle" class="answer-hover-preview__title"></h2>
+                <button type="button" class="btn-close" aria-label="미리보기 닫기"></button>
+            </header>
+            <div class="answer-hover-preview__body">
+                <p class="small text-secondary mb-2" role="status"></p>
+                <div class="answer-hover-preview__content" tabindex="0" aria-label="저장된 답안" hidden></div>
+            </div>`;
+        document.body.appendChild(preview);
+
+        const title = preview.querySelector('h2');
+        const status = preview.querySelector('[role="status"]');
+        const content = preview.querySelector('.answer-hover-preview__content');
+        const closeButton = preview.querySelector('.btn-close');
+        const timeFormat = new Intl.DateTimeFormat('ko-KR', {
+            timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', second: '2-digit',
+        });
+        let trigger = null;
+        let controller;
+        let refreshTimer;
+        let closeTimer;
+
+        function close(restoreFocus = false) {
+            if (!trigger) return;
+            window.clearTimeout(closeTimer);
+            window.clearTimeout(refreshTimer);
+            controller.abort();
+            if (restoreFocus) trigger.focus({preventScroll: true});
+            trigger.setAttribute('aria-expanded', 'false');
+            trigger = null;
+            preview.hidden = true;
+            preview.classList.remove('is-visible');
+            content.textContent = '';
+        }
+
+        function scheduleClose() {
+            window.clearTimeout(closeTimer);
+            closeTimer = window.setTimeout(() => {
+                if (!preview.matches(':hover, :focus-within') && !trigger?.matches(':hover, :focus-visible')) {
+                    close();
+                }
+            }, 220);
+        }
+
+        function showContent(message, answer = '') {
+            if (status.textContent !== message) status.textContent = message;
+            if (content.textContent !== answer) content.textContent = answer;
+            content.hidden = !answer;
+            positionAnswerHoverPreview(trigger, preview);
+        }
+
+        async function refresh(button, signal) {
+            try {
+                const response = await fetch(button.dataset.draftPreviewUrl, {signal, cache: 'no-store'});
+                if (signal.aborted) return;
+                if (response.status === 404 || response.status === 403 || response.redirected) {
+                    showContent('이 답안을 더 이상 미리 볼 수 없습니다.');
+                    return;
+                }
+                if (!response.ok) throw new Error('Draft preview request failed');
+                const data = await response.json();
+                if (signal.aborted) return;
+
+                if (data.status !== '응시 중') {
+                    showContent(`현재 상태 · ${data.status}`);
+                    return;
+                }
+                const message = data.updated_at
+                    ? `서버 답안 갱신 · ${timeFormat.format(new Date(data.updated_at))}`
+                    : '저장된 답안이 아직 없습니다.';
+                showContent(message, data.content);
+            } catch {
+                if (signal.aborted) return;
+                showContent('답안을 불러오지 못했습니다. 잠시 후 다시 조회합니다.');
+            }
+            refreshTimer = window.setTimeout(() => refresh(button, signal), 5000);
+        }
+
+        function open(button) {
+            window.clearTimeout(closeTimer);
+            if (trigger === button) return;
+            close();
+            trigger = button;
+            controller = new AbortController();
+            title.textContent = `${button.dataset.studentName} · 작성 중인 답안`;
+            button.setAttribute('aria-expanded', 'true');
+            preview.hidden = false;
+            preview.classList.add('is-visible');
+            showContent('저장된 답안을 불러오는 중입니다…');
+            refresh(button, controller.signal);
+        }
+
+        buttons.forEach((button) => {
+            button.addEventListener('pointerenter', (event) => {
+                if (event.pointerType === 'mouse') open(button);
+            });
+            button.addEventListener('pointerleave', scheduleClose);
+            button.addEventListener('focus', () => {
+                if (button.matches(':focus-visible')) open(button);
+            });
+            button.addEventListener('blur', scheduleClose);
+            button.addEventListener('click', () => {
+                open(button);
+                closeButton.focus({preventScroll: true});
+            });
+        });
+        preview.addEventListener('pointerenter', () => window.clearTimeout(closeTimer));
+        preview.addEventListener('pointerleave', scheduleClose);
+        preview.addEventListener('focusout', scheduleClose);
+        closeButton.addEventListener('click', () => close(true));
+        document.addEventListener('pointerdown', (event) => {
+            if (trigger && !trigger.contains(event.target) && !preview.contains(event.target)) close();
+        });
+        document.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape' && trigger) close(preview.contains(document.activeElement));
+        });
+        document.addEventListener('scroll', (event) => {
+            if (trigger && !preview.contains(event.target)) close();
+        }, true);
+        window.addEventListener('resize', () => {
+            if (trigger) positionAnswerHoverPreview(trigger, preview);
+        });
+    }
+
     document.addEventListener('DOMContentLoaded', function() {
+        setupDraftAnswerPreview();
         document.querySelectorAll('.answer-preview-trigger').forEach(function(buttonEl) {
             buttonEl.setAttribute('aria-expanded', 'false');
             buttonEl.addEventListener('mouseenter', function() { showAnswerHoverPreview(buttonEl); });

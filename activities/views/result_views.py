@@ -11,6 +11,7 @@ from django.db import transaction
 from django.db.models import OuterRef, Q, Subquery
 from django.http import FileResponse, JsonResponse
 from django.utils import timezone
+from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
 # 커스텀 데코레이터 및 모델 임포트
@@ -80,6 +81,11 @@ def get_proctor_connection_state(status, latest_snapshot_at, now=None, submitted
         return 'DELAYED'
     return 'STOPPED'
 
+def activity_result_students(activity):
+    students = activity.target_students.all().order_by('grade', 'class_no', 'number')
+    return students if students.exists() else get_accessible_students(activity.teacher)
+
+
 # [1] 제출 현황(답안) 목록 페이지
 @login_required
 @teacher_required
@@ -87,9 +93,7 @@ def activity_result(request, activity_id, template_name='activities/activity_res
     activity = get_object_or_404(Activity, id=activity_id, teacher=request.user)
     
     # 1. [항상 실행] 필터 메뉴 구성을 위한 '전체 대상 학생' 가져오기
-    all_students_for_filter = activity.target_students.all().order_by('grade', 'class_no', 'number')
-    if not all_students_for_filter.exists():
-        all_students_for_filter = get_accessible_students(request.user)
+    all_students_for_filter = activity_result_students(activity)
 
     # 2. [항상 실행] filter_data 변수 초기화 및 생성
     # 이 부분이 if문 밖에 있어야 NameError가 나지 않습니다.
@@ -231,6 +235,32 @@ def activity_result(request, activity_id, template_name='activities/activity_res
         ).select_related('creator'),
     }
     return render(request, template_name, context)
+
+
+@never_cache
+@login_required
+@teacher_required
+@require_GET
+def activity_draft_preview(request, activity_id, student_id):
+    activity = get_object_or_404(Activity, id=activity_id, teacher=request.user)
+    students = activity_result_students(activity)
+    answer = get_object_or_404(
+        Answer.objects.select_related('question__activity'),
+        student_id=student_id,
+        student__in=students,
+        question=activity.questions.first(),
+    )
+    deadline_passed = bool(activity.deadline and timezone.now() > activity.deadline)
+    status = answer.participation_status(deadline_passed=deadline_passed)
+    if status != '응시 중':
+        return JsonResponse({'status': status})
+
+    content = answer.display_content
+    return JsonResponse({
+        'status': status,
+        'content': content,
+        'updated_at': answer.updated_at.isoformat() if content else None,
+    })
 
 
 @login_required

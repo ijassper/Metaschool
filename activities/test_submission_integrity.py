@@ -35,6 +35,56 @@ class SubmissionIntegrityTests(TestCase):
         self.question = Question.objects.create(activity=self.activity, content='문항')
         self.answer = Answer.objects.create(student=self.student, question=self.question)
 
+    def test_teacher_draft_preview_tracks_saved_answer_until_submission(self):
+        preview_url = reverse('activity_draft_preview', args=[self.activity.pk, self.student.pk])
+        save_url = reverse('save_answer_draft', args=[self.activity.pk])
+        self.answer.activity_log = '응시 시작'
+        self.answer.save(update_fields=['activity_log'])
+        self.client.force_login(self.teacher)
+        result = self.client.get(reverse('activity_result', args=[self.activity.pk]), {'show_all': '1'})
+        self.assertContains(result, f'data-draft-preview-url="{preview_url}"')
+        self.assertEqual(self.client.get(preview_url).json(), {
+            'status': '응시 중', 'content': '', 'updated_at': None,
+        })
+
+        for reason, draft in [('MANUAL', '첫 초안'), ('PERIODIC', '자동저장된 초안')]:
+            self.answer.refresh_from_db()
+            self.client.force_login(self.student_user)
+            saved = self.client.post(save_url, {
+                'draft_save_reason': reason,
+                'base_server_version': self.answer.updated_at.isoformat(),
+                'ans_q1': draft,
+            })
+            self.assertEqual(saved.status_code, 200)
+            self.client.force_login(self.teacher)
+            preview = self.client.get(preview_url)
+            self.assertIn('no-store', preview['Cache-Control'])
+            self.assertEqual(preview.json(), {
+                'status': '응시 중', 'content': draft, 'updated_at': saved.json()['server_version'],
+            })
+
+        self.answer.submitted_at = timezone.now()
+        self.answer.save(update_fields=['submitted_at'])
+        self.assertEqual(self.client.get(preview_url).json(), {'status': '제출 완료'})
+
+    def test_draft_preview_requires_activity_owner_and_target_student(self):
+        self.answer.ans_q1 = '저장된 초안'
+        self.answer.save(update_fields=['ans_q1'])
+        preview_url = reverse('activity_draft_preview', args=[self.activity.pk, self.student.pk])
+        self.client.force_login(self.student_user)
+        self.assertEqual(self.client.get(preview_url).status_code, 302)
+
+        other_teacher = get_user_model().objects.create_user(
+            username='other-teacher@example.com', role='TEACHER',
+        )
+        self.client.force_login(other_teacher)
+        self.assertEqual(self.client.get(preview_url).status_code, 404)
+
+        other_student = Student.objects.create(grade=2, class_no=6, number=24, name='Other')
+        self.activity.target_students.set([other_student])
+        self.client.force_login(self.teacher)
+        self.assertEqual(self.client.get(preview_url).status_code, 404)
+
     def test_back_button_security_log_does_not_submit_blank_answer(self):
         self.client.force_login(self.student_user)
         response = self.client.post(
