@@ -10,12 +10,34 @@
 @media(max-width:600px){.archive-stage{grid-template-columns:minmax(0,1fr);padding:8px}.archive-current{width:min(100%,calc((100dvh - 190px)*210/297));max-height:calc(100dvh - 190px)}.archive-footer{margin-top:8px}}
 .upload-choice-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.upload-choice-actions .btn{display:flex;align-items:center;justify-content:center;min-height:56px;white-space:normal}
 .archive-back{display:inline-flex;align-items:center;min-height:42px;padding:7px 12px;border:1px solid #d9cedd;border-radius:10px;background:#fff;color:#713985;font-size:1rem;font-weight:800;text-decoration:none}.archive-back:hover{background:#f7eef9;color:#613070}.archive-head .text-secondary.small{font-size:.95rem}.archive-actions .btn{min-height:42px;font-size:.95rem}.archive-zoom-actions button{min-height:42px;font-size:.95rem}
+.archive-stage.has-ocr{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:16px}
+.archive-stage.has-ocr .archive-side{display:none}
+.archive-ocr{min-width:0;padding:16px;border:1px solid #e4dbe7;border-radius:14px;background:#fff}
+.archive-ocr h3{font-size:1.05rem;margin:0 0 10px}
+.archive-ocr pre,.archive-ocr textarea{width:100%;font:inherit;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
+.archive-ocr pre{max-height:calc(100dvh - 260px);overflow:auto}
+.archive-ocr textarea{min-height:45vh}
+@media(max-width:600px){.archive-stage.has-ocr{grid-template-columns:minmax(0,1fr)}.archive-ocr pre{max-height:none}}
 </style>
 <div class="container-fluid px-3 px-xl-4 py-3"><div class="archive-shell">
  <header class="archive-head"><div><a href="{% url 'student_course_notebook' notebook.id %}{% if page.section_id %}?section={{ page.section_id }}#sectionNotes{% else %}?section=general#sectionNotes{% endif %}" class="archive-back"><i class="bi bi-arrow-left me-1"></i>이 단원 노트로</a><h2 class="fw-bold mb-1 mt-2">{{ page.memo|default:'노트 아카이브' }}</h2><div class="text-secondary small">{{ notebook.subject }} · {% if page.section %}{{ page.section.title }} · {% endif %}{% if page.note_date %}{{ page.note_date|date:'Y.m.d' }} · {% endif %}총 {{ page_count }}장</div></div><div class="archive-actions"><span class="archive-note"><i class="bi bi-aspect-ratio me-1"></i>원본을 보존하고 A4 비율로 자동 정리합니다.</span><a class="btn btn-outline-primary" href="{% url 'student_course_notebook_page_edit' page.id %}"><i class="bi bi-pencil-square me-1"></i>수정</a><a class="btn btn-outline-primary" href="{% url 'course_notebook_archive_pdf' notebook.id %}"><i class="bi bi-file-earmark-pdf me-1"></i>전체 PDF 다운로드</a></div></header>
- <div class="archive-stage">{% csrf_token %}
+ <div class="archive-stage{% if page.ocr_raw_text or page.ocr_corrected_text %} has-ocr{% endif %}">{% csrf_token %}
   {% if previous_page %}<a class="archive-page archive-side prev" href="{% url 'student_course_notebook_page' previous_page.id %}" aria-label="이전 페이지" {% if not previous_page.processed_image or previous_page.processing_version != 2 %}data-process-url="{% url 'course_notebook_page_archive_process' previous_page.id %}"{% endif %}><img src="{% if previous_page.processed_image %}{{ previous_page.processed_image.url }}{% else %}{{ previous_page.image.url }}{% endif %}" alt="이전 노트"><span class="page-chip">이전</span></a>{% else %}<div class="archive-page archive-side archive-placeholder"><i class="bi bi-chevron-left fs-3"></i></div>{% endif %}
 <div class="archive-page archive-current" id="archiveViewport"><img id="archiveCurrentImage" src="{% if page.processed_image %}{{ page.processed_image.url }}{% else %}{{ page.image.url }}{% endif %}" alt="현재 노트 페이지"><div class="processing-cover" id="archiveProcessing" {% if page.processed_image and page.processing_version == 2 %}hidden{% endif %}><span class="spinner-border" role="status"></span><span>A4 문서로 정리하고 있습니다</span></div><span class="page-chip">{{ current_number }} / {{ page_count }}</span></div>
+  {% if page.ocr_raw_text or page.ocr_corrected_text %}
+  <section class="archive-ocr" aria-labelledby="archiveOcrHeading">
+    <h3 id="archiveOcrHeading">변환된 노트 텍스트</h3>
+    <pre id="archiveOcrText">{{ page.ocr_corrected_text|default:page.ocr_raw_text }}</pre>
+    <button type="button" class="btn btn-outline-primary" id="editArchiveOcr">텍스트 수정</button>
+    <form id="archiveOcrForm" action="{% url 'course_notebook_page_text_update' page.id %}" method="post" hidden>
+      <label for="archiveOcrInput" class="visually-hidden">노트 텍스트</label>
+      <textarea class="form-control mb-2" id="archiveOcrInput" maxlength="100000" required></textarea>
+      <button class="btn btn-primary" type="submit">저장</button>
+      <button class="btn btn-outline-secondary" id="cancelArchiveOcr" type="button">취소</button>
+    </form>
+    <p class="mt-2 mb-0" id="archiveOcrStatus" role="status"></p>
+  </section>
+  {% endif %}
   {% if next_page %}<a class="archive-page archive-side next" href="{% url 'student_course_notebook_page' next_page.id %}" aria-label="다음 페이지" {% if not next_page.processed_image or next_page.processing_version != 2 %}data-process-url="{% url 'course_notebook_page_archive_process' next_page.id %}"{% endif %}><img src="{% if next_page.processed_image %}{{ next_page.processed_image.url }}{% else %}{{ next_page.image.url }}{% endif %}" alt="다음 노트"><span class="page-chip">다음</span></a>{% else %}<div class="archive-page archive-side archive-placeholder"><i class="bi bi-chevron-right fs-3"></i></div>{% endif %}
  </div>
  <nav class="archive-footer" aria-label="현재 단원 노트 페이지 이동"><a class="page-nav {% if not previous_page %}disabled{% endif %}" {% if previous_page %}href="{% url 'student_course_notebook_page' previous_page.id %}"{% endif %} aria-label="이전 페이지"><i class="bi bi-chevron-left"></i></a><div class="page-dots">{% for item in archive_pages %}<a class="page-dot {% if item.id == page.id %}active{% endif %}" href="{% url 'student_course_notebook_page' item.id %}" aria-label="{{ forloop.counter }}페이지"></a>{% endfor %}</div><a class="page-nav {% if not next_page %}disabled{% endif %}" {% if next_page %}href="{% url 'student_course_notebook_page' next_page.id %}"{% endif %} aria-label="다음 페이지"><i class="bi bi-chevron-right"></i></a></nav>
@@ -25,6 +47,55 @@
 <script>
 (function(){
  const cover=document.getElementById('archiveProcessing'),csrf=document.querySelector('[name=csrfmiddlewaretoken]').value;
+ const ocrForm = document.getElementById('archiveOcrForm');
+ if (ocrForm) {
+   const text = document.getElementById('archiveOcrText');
+   const input = document.getElementById('archiveOcrInput');
+   const edit = document.getElementById('editArchiveOcr');
+   const cancel = document.getElementById('cancelArchiveOcr');
+   const status = document.getElementById('archiveOcrStatus');
+   const save = ocrForm.querySelector('[type="submit"]');
+   function setEditing(editing) {
+     text.hidden = editing;
+     edit.hidden = editing;
+     ocrForm.hidden = !editing;
+     (editing ? input : edit).focus();
+   }
+   edit.addEventListener('click', () => {
+     input.value = text.textContent;
+     status.textContent = '';
+     setEditing(true);
+   });
+   cancel.addEventListener('click', () => {
+     status.textContent = '';
+     setEditing(false);
+   });
+   ocrForm.addEventListener('submit', async event => {
+     event.preventDefault();
+     const corrected = input.value.trim();
+     if (!corrected) {
+       status.textContent = '저장할 텍스트를 입력해 주세요.';
+       return;
+     }
+     save.disabled = cancel.disabled = input.disabled = true;
+     try {
+       const response = await fetch(ocrForm.action, {
+         method: 'POST',
+         headers: {'X-CSRFToken': csrf, 'Content-Type': 'application/json'},
+         body: JSON.stringify({text: corrected}),
+       });
+       const data = await response.json().catch(() => ({}));
+       if (!response.ok || !data.status) throw new Error(data.message || '텍스트를 저장하지 못했습니다.');
+       text.textContent = corrected;
+       status.textContent = data.message;
+       setEditing(false);
+     } catch (error) {
+       status.textContent = error.message || '텍스트를 저장하지 못했습니다.';
+     } finally {
+       save.disabled = cancel.disabled = input.disabled = false;
+     }
+   });
+ }
  async function processImage(url,image){let response;try{response=await fetch(url,{method:'POST',headers:{'X-CSRFToken':csrf,'Accept':'application/json'}});}catch(error){throw new Error('서버에 연결하지 못했습니다. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.');}const data=await response.json().catch(()=>({}));if(response.status===410&&data.redirect_url){window.location.replace(data.redirect_url);return;}if(!response.ok){const error=new Error(data.message||'이미지를 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.');error.editUrl=data.edit_url;throw error;}image.src=data.processed_image_url+'?v='+Date.now();}
  async function prepare(){if(cover&&!cover.hidden){try{await processImage("{% url 'course_notebook_page_archive_process' page.id %}",document.getElementById('archiveCurrentImage'));cover.hidden=true;}catch(error){cover.innerHTML='<i class="bi bi-exclamation-triangle fs-3"></i><span></span><div class="d-flex gap-2 flex-wrap justify-content-center"><button type="button" class="btn btn-sm btn-outline-primary" onclick="location.reload()">다시 시도</button></div>';cover.querySelector('span').textContent=error.message;if(error.editUrl){const link=document.createElement('a');link.className='btn btn-sm btn-primary';link.href=error.editUrl;link.textContent='사진 다시 올리기';cover.querySelector('div').appendChild(link);}return;}}for(const side of document.querySelectorAll('.archive-side[data-process-url]')){try{await processImage(side.dataset.processUrl,side.querySelector('img'));side.removeAttribute('data-process-url');}catch(error){console.warn(error);}}}prepare();
  window.addEventListener('DOMContentLoaded',function(){const prompt=document.getElementById('continueUploadModal');if(!prompt||!window.bootstrap)return;bootstrap.Modal.getOrCreateInstance(prompt).show();const cleanUrl=new URL(window.location.href);cleanUrl.searchParams.delete('uploaded');window.history.replaceState({},'',cleanUrl.pathname+cleanUrl.search+cleanUrl.hash);});

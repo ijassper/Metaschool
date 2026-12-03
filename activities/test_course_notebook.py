@@ -1038,6 +1038,23 @@ class CourseNotebookStudentUploadTests(TestCase):
         )
         self.client.force_login(self.student_user)
 
+    def test_student_can_review_and_save_corrected_ocr_text(self):
+        page = CourseNotebookPage.objects.create(
+            notebook=self.notebook, student=self.student, section=self.section,
+            image='course_notebooks/ocr-note.jpg', ocr_raw_text='자동 변환 결과',
+        )
+        reader = reverse('student_course_notebook_page', args=[page.id])
+        self.assertContains(self.client.get(reader), '자동 변환 결과')
+        response = self.client.post(
+            reverse('course_notebook_page_text_update', args=[page.id]),
+            {'text': '학생이 수정한 결과'}, content_type='application/json',
+        )
+        self.assertEqual(response.status_code, 200)
+        page.refresh_from_db()
+        self.assertEqual(page.ocr_raw_text, '자동 변환 결과')
+        self.assertEqual(page.ocr_corrected_text, '학생이 수정한 결과')
+        self.assertContains(self.client.get(reader), '학생이 수정한 결과')
+
     def test_native_scan_shares_one_file_and_reprocessing_keeps_original(self):
         image = Image.new('RGB', (80, 100), 'white')
         buffer = io.BytesIO()
