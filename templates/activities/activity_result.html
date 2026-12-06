@@ -84,8 +84,14 @@
                         <i class="bi bi-download me-1"></i> 학생답안 다운로드
                     </button>
                     <ul class="dropdown-menu dropdown-menu-end shadow-lg border-0 rounded-3">
-                        <li><a class="dropdown-item py-2" href="{% url 'submission_export_excel' activity.id %}{% if request.GET.urlencode %}?{{ request.GET.urlencode }}{% endif %}"><i class="bi bi-file-earmark-excel text-success me-2"></i>엑셀 (xlsx)</a></li>
-                        <li><a class="dropdown-item py-2" href="{% url 'export_answer_sheets_docx' activity.id %}{% if request.GET.urlencode %}?{{ request.GET.urlencode }}{% endif %}"><i class="bi bi-file-earmark-word text-primary me-2"></i>문서 (docx)</a></li>
+                        {% with query=request.GET.urlencode %}
+                        <li><a class="dropdown-item py-2" href="{% url 'preview_answer_sheets_excel' activity.id %}{% if query %}?{{ query }}{% endif %}"
+                               data-download-url="{% url 'submission_export_excel' activity.id %}{% if query %}?{{ query }}{% endif %}"
+                               onclick="event.preventDefault(); openPdfPreview(this.href, 'Excel 학생답안 미리보기', this.dataset.downloadUrl);"><i class="bi bi-file-earmark-excel text-success me-2"></i>엑셀 (미리보기 / 다운로드)</a></li>
+                        <li><a class="dropdown-item py-2" href="{% url 'preview_answer_sheets_docx' activity.id %}{% if query %}?{{ query }}{% endif %}"
+                               data-download-url="{% url 'export_answer_sheets_docx' activity.id %}{% if query %}?{{ query }}{% endif %}"
+                               onclick="event.preventDefault(); openPdfPreview(this.href, 'Word 학생답안 미리보기', this.dataset.downloadUrl, true);"><i class="bi bi-file-earmark-word text-primary me-2"></i>문서 (미리보기 / 다운로드)</a></li>
+                        {% endwith %}
                         <!-- <li><a class="dropdown-item py-2" href="{% url 'print_answer_sheets' activity.id %}" target="_blank"><i class="bi bi-file-pdf text-danger me-2"></i>PDF (pdf / 인쇄)</a></li> -->
                         <a class="dropdown-item py-2" href="javascript:void(0);" onclick="openPdfPreview('{% url 'print_answer_sheets' activity.id %}{% if request.GET.urlencode %}?{{ request.GET.urlencode|escapejs }}{% endif %}')">
                             <i class="bi bi-file-pdf text-danger me-2"></i>PDF (저장 / 인쇄)
@@ -811,17 +817,18 @@
     </style>
 
 <!-- PDF 뷰어 모달 (페이지 최하단) -->
-<div class="modal fade" id="pdfViewerModal" tabindex="-1" aria-hidden="true">
+<div class="modal fade" id="pdfViewerModal" tabindex="-1" aria-labelledby="answerExportPreviewTitle" aria-hidden="true">
     <div class="modal-dialog">
         <div class="modal-content border-0 shadow-lg">
             <div class="modal-header border-0 px-4">
-                <h5 class="modal-title fw-bold"><i class="bi bi-file-earmark-pdf-fill text-danger me-2"></i>학생 답안지 출력 시스템</h5>
+                <h5 class="modal-title fw-bold" id="answerExportPreviewTitle">학생 답안지 출력 시스템</h5>
+                <a id="answerExportDownload" class="btn btn-sm btn-outline-primary ms-auto me-3" hidden>원본 다운로드</a>
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>
             <div class="modal-body position-relative" style="overflow: hidden;">
                 <!-- 우리가 만든 완벽한 인쇄 페이지를 이 iframe에 담습니다 -->
                 <div id="pdfPreviewStatus" class="pdf-preview-status">일괄 출력 화면을 불러오는 중입니다…</div>
-                <iframe id="pdfIframe" src=""></iframe>
+                <iframe id="pdfIframe" src="about:blank" title="학생 답안지 미리보기"></iframe>
             </div>
         </div>
     </div>
@@ -1523,7 +1530,7 @@
     }
 
     // PDF 뷰어 모달
-    function openPdfPreview(url) {
+    function openPdfPreview(url, title = '학생 답안지 출력 시스템', downloadUrl = '', allowsInlinePdf = false) {
         const iframe = document.getElementById('pdfIframe');
         const status = document.getElementById('pdfPreviewStatus');
         const modalEl = document.getElementById('pdfViewerModal');
@@ -1532,6 +1539,13 @@
             window.open(url, '_blank');
             return;
         }
+
+        document.getElementById('answerExportPreviewTitle').textContent = title;
+        iframe.title = title;
+        const download = document.getElementById('answerExportDownload');
+        download.hidden = !downloadUrl;
+        if (downloadUrl) download.href = downloadUrl;
+        else download.removeAttribute('href');
 
         let loadTimer = null;
         if (status) {
@@ -1543,6 +1557,10 @@
             if (iframe.getAttribute('src') === 'about:blank') return;
             if (loadTimer) clearTimeout(loadTimer);
             setTimeout(function() {
+                if (allowsInlinePdf) {
+                    if (status) status.classList.add('is-hidden');
+                    return;
+                }
                 try {
                     const iframeDoc = iframe.contentDocument || iframe.contentWindow.document;
                     const hasContent = iframeDoc && iframeDoc.body && iframeDoc.body.innerText.trim().length > 0;
@@ -1577,7 +1595,13 @@
             status.innerHTML = '로딩이 오래 걸리고 있습니다.<br><a class="btn btn-sm btn-outline-danger mt-3" href="' + url + '" target="_blank" rel="noopener">새 창에서 확인</a>';
         }, 10000);
 
-        new bootstrap.Modal(modalEl).show();
+        modalEl.addEventListener('hidden.bs.modal', function() {
+            clearTimeout(loadTimer);
+            iframe.onload = null;
+            iframe.onerror = null;
+            iframe.src = 'about:blank';
+        }, {once: true});
+        bootstrap.Modal.getOrCreateInstance(modalEl).show();
     }
 
     function closeVersionScorePopovers(exceptPopover = null) {

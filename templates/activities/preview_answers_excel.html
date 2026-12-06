@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ko">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Excel 학생답안 미리보기</title>
+    <style>
+        body { margin: 16px; color: #212529; font: 14px/1.5 system-ui, sans-serif; }
+        table { border-collapse: collapse; table-layout: fixed; min-width: 100%; width: 72rem; }
+        th, td { border: 1px solid #ced4da; padding: 8px; }
+        th { background: #eef4ef; }
+        th:nth-child(-n+3) { width: 2.5rem; }
+        th:nth-child(4) { width: 4rem; }
+        td:nth-child(-n+4) { text-align: center; }
+        th:nth-child(n+5), td:nth-child(n+5) { white-space: pre-wrap; overflow-wrap: anywhere; }
+        td:nth-child(n+5) { vertical-align: top; }
+    </style>
+</head>
+<body>
+    {% if rows %}
+    <table aria-label="문항별 제출 답안">
+        <thead><tr>{% for header in headers %}<th scope="col">{{ header|default_if_none:"" }}</th>{% endfor %}</tr></thead>
+        <tbody>
+            {% for row in rows %}
+            <tr>
+                <td>{{ row.student.grade }}</td><td>{{ row.student.class_no }}</td>
+                <td>{{ row.student.number }}</td><td>{{ row.student.name }}</td>
+                {% for item in row.answer_items %}<td>{{ item }}</td>{% endfor %}
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <p>다운로드할 제출 완료 답안이 없습니다.</p>
+    {% endif %}
+</body>
+</html>

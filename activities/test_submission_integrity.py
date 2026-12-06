@@ -117,6 +117,44 @@ class SubmissionIntegrityTests(TestCase):
         sheet = load_workbook(BytesIO(response.content)).active
         self.assertEqual([cell.value for cell in sheet[1][4:]], ['[문항1] 첫 문항', None, None])
 
+    def test_office_previews_use_filtered_submissions_and_require_activity_owner(self):
+        self.answer.ans_q1 = '최종 답안 <예시>'
+        self.answer.submitted_at = timezone.now()
+        self.answer.save()
+        excel_url = reverse('preview_answer_sheets_excel', args=[self.activity.pk])
+        word_url = reverse('preview_answer_sheets_docx', args=[self.activity.pk])
+        self.client.force_login(self.student_user)
+        for url in (excel_url, word_url):
+            self.assertEqual(self.client.get(url).status_code, 302)
+
+        other_teacher = get_user_model().objects.create_user(
+            username='preview-other-teacher@example.com', role='TEACHER',
+        )
+        self.client.force_login(other_teacher)
+        for url in (excel_url, word_url):
+            self.assertEqual(self.client.get(url).status_code, 404)
+
+        self.client.force_login(self.teacher)
+        response = self.client.get(excel_url, {'target': '2_6'})
+        self.assertContains(response, '[문항1] 첫 문항')
+        self.assertContains(response, '최종 답안 &lt;예시&gt;')
+        self.assertIn('no-store', response['Cache-Control'])
+        self.assertNotContains(self.client.get(excel_url, {'target': '2_7'}), '최종 답안')
+
+        converter = 'activities.views.export_views.render_answer_docx_as_pdf'
+        with patch(converter, return_value=b'%PDF-preview') as render_pdf:
+            response = self.client.get(word_url, {'target': '2_6'})
+            self.assertEqual(response.content, b'%PDF-preview')
+            self.assertEqual(response['Content-Type'], 'application/pdf')
+            self.assertTrue(response['Content-Disposition'].startswith('inline'))
+            self.assertIn('no-store', response['Cache-Control'])
+            document = render_pdf.call_args.args[0]
+            self.assertIn('최종 답안 <예시>', [p.text for p in document.paragraphs])
+            self.assertContains(self.client.get(word_url, {'target': '2_7'}), '다운로드할 제출 완료 답안이 없습니다.')
+            render_pdf.assert_called_once()
+        with patch(converter, side_effect=FileNotFoundError):
+            self.assertContains(self.client.get(word_url), 'Word 변환을 사용할 수 없어 공통 답안지로 표시합니다.')
+
     def test_teacher_draft_preview_tracks_saved_answer_until_submission(self):
         preview_url = reverse('activity_draft_preview', args=[self.activity.pk, self.student.pk])
         save_url = reverse('save_answer_draft', args=[self.activity.pk])

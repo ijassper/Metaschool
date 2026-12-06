@@ -234,6 +234,7 @@
 </head>
 <body data-print-title="{{ pdf_filename }}">
 
+    {% if preview_notice %}<p class="no-print-bar">{{ preview_notice }}</p>{% endif %}
     {% if rows %}
     <div class="no-print-bar">
         <button onclick="window.print()" class="btn-print">PDF 인쇄</button>

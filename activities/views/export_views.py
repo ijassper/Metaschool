@@ -1,6 +1,11 @@
 # 엑셀/워드 출력 (submission_export_excel 등)
 
+import logging
+import os
 import re
+import subprocess
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from django.shortcuts import render, get_object_or_404
 from django.contrib.auth.decorators import login_required
@@ -8,6 +13,8 @@ from django.http import HttpResponse
 from django.utils import timezone
 from urllib.parse import quote
 from django.db.models import Q
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_GET
 
 # 엑셀 및 워드 라이브러리
 from openpyxl import Workbook
@@ -24,6 +31,15 @@ from docx.shared import Mm, Pt, RGBColor
 from accounts.decorators import teacher_required
 from ..models import Activity, Answer, submission_snapshot_content
 
+logger = logging.getLogger(__name__)
+
+
+def answer_export_headers(activity):
+    titles = (activity.q1_title, activity.q2_title, activity.q3_title)
+    return ['학년', '반', '번호', '이름'] + [
+        f'[문항{index}] {title.strip()}' if title and title.strip() else None
+        for index, title in enumerate(titles, start=1)
+    ]
 
 def answer_items_for_excel(answer, revision, content):
     if revision:
@@ -90,12 +106,7 @@ def submission_export_excel(request, activity_id):
     ws = wb.active
     ws.title = "학생답안목록"
     
-    question_titles = (activity.q1_title, activity.q2_title, activity.q3_title)
-    headers = ['학년', '반', '번호', '이름'] + [
-        f'[문항{index}] {title.strip()}' if title and title.strip() else None
-        for index, title in enumerate(question_titles, start=1)
-    ]
-    ws.append(headers)
+    ws.append(answer_export_headers(activity))
     centered = Alignment(horizontal='center', vertical='center')
     answer_alignment = Alignment(horizontal='left', vertical='top', wrap_text=True)
     question_heading_alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
@@ -203,12 +214,7 @@ def format_answer_sheet_table(table, padding):
     properties.insert_element_before(margins, 'w:tblLook')
 
 
-# [3] 개별 답안지 워드 출력 (인쇄용 양식)
-@login_required
-@teacher_required
-def export_answer_sheets_docx(request, activity_id):
-    activity = get_object_or_404(Activity, id=activity_id, teacher=request.user)
-    
+def build_answer_sheets_docx(activity, rows):
     doc = Document()
     section = doc.sections[0]
     section.page_width = Mm(210)
@@ -253,7 +259,6 @@ def export_answer_sheets_docx(request, activity_id):
         borders.append(border)
     answer_style.element.get_or_add_pPr().insert_element_before(borders, 'w:spacing', 'w:ind')
 
-    rows = submitted_answer_rows(activity, request)
     if not rows:
         doc.add_paragraph('다운로드할 제출 완료 답안이 없습니다.')
 
@@ -313,13 +318,77 @@ def export_answer_sheets_docx(request, activity_id):
             else:
                 paragraph.add_run(line)
 
-    # 3. 파일 다운로드 응답 생성
+    return doc
+
+
+@login_required
+@teacher_required
+def export_answer_sheets_docx(request, activity_id):
+    activity = get_object_or_404(Activity, id=activity_id, teacher=request.user)
+    doc = build_answer_sheets_docx(activity, submitted_answer_rows(activity, request))
     response = HttpResponse(content_type='application/vnd.openxmlformats-officedocument.wordprocessingml.document')
     filename = f"답안지_목록_{activity.title}.docx"
     response['Content-Disposition'] = f"attachment; filename*=UTF-8''{quote(filename)}"
     doc.save(response)
     
     return response
+
+
+@never_cache
+@login_required
+@teacher_required
+@require_GET
+def preview_answer_sheets_excel(request, activity_id):
+    activity = get_object_or_404(Activity, id=activity_id, teacher=request.user)
+    return render(request, 'activities/preview_answers_excel.html', {
+        'headers': answer_export_headers(activity),
+        'rows': submitted_answer_rows(activity, request),
+    })
+
+
+def render_answer_docx_as_pdf(document):
+    with TemporaryDirectory(prefix='answer-preview-') as directory:
+        workspace = Path(directory)
+        source = workspace / 'answers.docx'
+        document.save(source)
+        subprocess.run(
+            [
+                os.environ.get('SOFFICE_EXECUTABLE', 'soffice'),
+                f'-env:UserInstallation={(workspace / "profile").as_uri()}',
+                '--headless', '--convert-to', 'pdf:writer_pdf_Export',
+                '--outdir', directory, str(source),
+            ],
+            check=True, timeout=25, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        pdf = (workspace / 'answers.pdf').read_bytes()
+        if not pdf.startswith(b'%PDF-'):
+            raise OSError('Word preview renderer did not produce a PDF')
+        return pdf
+
+
+@never_cache
+@login_required
+@teacher_required
+@require_GET
+def preview_answer_sheets_docx(request, activity_id):
+    activity = get_object_or_404(Activity, id=activity_id, teacher=request.user)
+    rows = submitted_answer_rows(activity, request)
+    if rows:
+        try:
+            pdf = render_answer_docx_as_pdf(build_answer_sheets_docx(activity, rows))
+        except (OSError, subprocess.SubprocessError) as error:
+            logger.warning('Word preview conversion failed: %s', type(error).__name__)
+        else:
+            return HttpResponse(pdf, content_type='application/pdf', headers={
+                'Content-Disposition': 'inline; filename="answers-preview.pdf"',
+            })
+
+    return render(request, 'activities/print_answers.html', {
+        'activity': activity,
+        'rows': rows,
+        'pdf_filename': activity.title,
+        'preview_notice': 'Word 변환을 사용할 수 없어 공통 답안지로 표시합니다.' if rows else '',
+    })
 
 @login_required
 @teacher_required
