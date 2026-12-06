@@ -70,6 +70,12 @@ class SubmissionIntegrityTests(TestCase):
         response = self.client.get(reverse('submission_export_excel', args=[self.activity.pk]), query)
         sheet = load_workbook(BytesIO(response.content)).active
         self.assertEqual(list(sheet.values)[1:], [(2, 6, 23, 'Student', '최종 제출한 답안')])
+        self.assertEqual([sheet.column_dimensions[column].width for column in 'ABCDE'], [5, 5, 5, 8, 50])
+        for cell in (*sheet[1], *sheet[2][:4]):
+            self.assertEqual((cell.alignment.horizontal, cell.alignment.vertical), ('center', 'center'))
+        answer_alignment = sheet['E2'].alignment
+        self.assertEqual((answer_alignment.horizontal, answer_alignment.vertical), ('left', 'top'))
+        self.assertTrue(answer_alignment.wrap_text)
 
         response = self.client.get(reverse('export_answer_sheets_docx', args=[self.activity.pk]), query)
         document = Document(BytesIO(response.content))

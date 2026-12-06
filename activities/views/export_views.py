@@ -11,6 +11,7 @@ from django.db.models import Q
 
 # 엑셀 및 워드 라이브러리
 from openpyxl import Workbook
+from openpyxl.styles import Alignment
 from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
@@ -77,11 +78,20 @@ def submission_export_excel(request, activity_id):
     # 2. 헤더 작성 (요청하신 순서: 학년, 반, 번호, 이름, 답안)
     headers = ['학년', '반', '번호', '이름', '학생 답안']
     ws.append(headers)
+    centered = Alignment(horizontal='center', vertical='center')
+    answer_alignment = Alignment(horizontal='left', vertical='top', wrap_text=True)
+    for column, width in zip('ABCDE', (5, 5, 5, 8, 50)):
+        ws.column_dimensions[column].width = width
+        ws[f'{column}1'].alignment = centered
     
     for row in submitted_answer_rows(activity, request):
         student = row['student']
         ws.append([student.grade, student.class_no, student.number, student.name, row['content']])
-        ws.cell(ws.max_row, 5).data_type = 's'
+        *student_cells, answer_cell = ws[ws.max_row]
+        for cell in student_cells:
+            cell.alignment = centered
+        answer_cell.alignment = answer_alignment
+        answer_cell.data_type = 's'
 
     # 4. 파일 다운로드 응답 생성
     response = HttpResponse(content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
