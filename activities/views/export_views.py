@@ -13,6 +13,7 @@ from django.db.models import Q
 from openpyxl import Workbook
 from openpyxl.styles import Alignment
 from docx import Document
+from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
@@ -161,6 +162,7 @@ def analysis_export_excel(request, activity_id):
     return response
 
 def format_answer_sheet_table(table, padding):
+    table.alignment = WD_TABLE_ALIGNMENT.CENTER
     properties = table._tbl.tblPr
     borders = OxmlElement('w:tblBorders')
     for edge in ('top', 'left', 'bottom', 'right', 'insideH', 'insideV'):
@@ -192,6 +194,10 @@ def export_answer_sheets_docx(request, activity_id):
     section.page_height = Mm(297)
     section.top_margin = section.bottom_margin = Mm(12)
     section.left_margin = section.right_margin = Mm(12)
+    # The default Word document grid can expand each Korean text line.
+    grid = section._sectPr.find(qn('w:docGrid'))
+    if grid is not None:
+        section._sectPr.remove(grid)
 
     for style_name, size, bold in [('Normal', 10, False), ('Title', 14, True), ('Heading 2', 11, True)]:
         style = doc.styles[style_name]
@@ -202,7 +208,7 @@ def export_answer_sheets_docx(request, activity_id):
         style.element.get_or_add_rPr().get_or_add_rFonts().set(qn('w:eastAsia'), 'Malgun Gothic')
         style.paragraph_format.space_before = Pt(0)
         style.paragraph_format.space_after = Pt(0)
-        style.paragraph_format.line_spacing = 1.55
+        style.paragraph_format.line_spacing = Pt(20 if style_name == 'Title' else 15.5)
 
     title_properties = doc.styles['Title'].element.get_or_add_pPr()
     title_border = title_properties.find(qn('w:pBdr'))
@@ -243,7 +249,7 @@ def export_answer_sheets_docx(request, activity_id):
         table.cell(2, 2).text = '제출 일시'
         table.cell(2, 3).text = submitted_at
         table.cell(3, 0).text = '평가 문항'
-        table.cell(3, 1).merge(table.cell(3, 3)).text = row['question']
+        table.cell(3, 1).merge(table.cell(3, 3)).text = re.sub(r'\n(?:[ \t]*\n)+', '\n', row['question'])
         for row_index, col_index in ((0, 0), (0, 2), (1, 0), (2, 0), (2, 2), (3, 0)):
             label = table.cell(row_index, col_index)
             shading = OxmlElement('w:shd')
@@ -263,7 +269,7 @@ def export_answer_sheets_docx(request, activity_id):
         question_number = 0
         for line_index, line in enumerate(row['content'].split('\n')):
             paragraph = cell.add_paragraph() if line_index else cell.paragraphs[0]
-            paragraph.paragraph_format.line_spacing = 1.65
+            paragraph.paragraph_format.line_spacing = Pt(16.5)
             match = re.fullmatch(r'\s*\[([^\]]+)\]\s*', line)
             if match:
                 question_number += 1
