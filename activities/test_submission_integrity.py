@@ -88,10 +88,12 @@ class SubmissionIntegrityTests(TestCase):
 
         response = self.client.get(reverse('export_answer_sheets_docx', args=[self.activity.pk]), query)
         document = Document(BytesIO(response.content))
-        self.assertEqual(len(document.tables), 2)
+        self.assertEqual(len(document.tables), 1)
         self.assertEqual(document.tables[0].cell(2, 1).text, '제출 완료')
-        self.assertEqual(document.tables[0].cell(3, 1).text, '문항 첫 줄 둘째 줄 셋째 줄')
-        answer_lines = [row.cells[0].text for row in document.tables[1].rows]
+        self.assertEqual(document.tables[0].cell(3, 1).text, '  문항 첫 줄\n\n 둘째 줄\n 셋째 줄  ')
+        answer_lines = [
+            paragraph.text for paragraph in document.paragraphs if paragraph.style.name == 'Answer Box'
+        ]
         self.assertIn('최종 제출한 답안', answer_lines)
         self.assertIn('세 번째 답안', answer_lines)
 

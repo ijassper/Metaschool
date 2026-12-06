@@ -13,6 +13,7 @@ from django.db.models import Q
 from openpyxl import Workbook
 from openpyxl.styles import Alignment
 from docx import Document
+from docx.enum.style import WD_STYLE_TYPE
 from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
@@ -181,13 +182,13 @@ def analysis_export_excel(request, activity_id):
     
     return response
 
-def format_answer_sheet_table(table, padding, *, inner_borders=True):
+def format_answer_sheet_table(table, padding):
     table.alignment = WD_TABLE_ALIGNMENT.CENTER
     properties = table._tbl.tblPr
     borders = OxmlElement('w:tblBorders')
     for edge in ('top', 'left', 'bottom', 'right', 'insideH', 'insideV'):
         border = OxmlElement(f'w:{edge}')
-        border.set(qn('w:val'), 'single' if inner_borders or not edge.startswith('inside') else 'nil')
+        border.set(qn('w:val'), 'single')
         border.set(qn('w:sz'), '6')
         border.set(qn('w:color'), '666666')
         borders.append(border)
@@ -235,6 +236,23 @@ def export_answer_sheets_docx(request, activity_id):
     if title_border is not None:
         title_properties.remove(title_border)
 
+    answer_style = doc.styles.add_style('Answer Box', WD_STYLE_TYPE.PARAGRAPH)
+    answer_style.base_style = doc.styles['Normal']
+    answer_format = answer_style.paragraph_format
+    answer_format.left_indent = answer_format.right_indent = Pt(9)
+    answer_format.line_spacing = Pt(15.5)
+    # Identical paragraph borders form a box without table gridlines or row pagination.
+    borders = OxmlElement('w:pBdr')
+    for edge in ('top', 'left', 'bottom', 'right', 'between'):
+        border = OxmlElement(f'w:{edge}')
+        border.set(qn('w:val'), 'nil' if edge == 'between' else 'single')
+        if edge != 'between':
+            border.set(qn('w:sz'), '6')
+            border.set(qn('w:space'), '8')
+            border.set(qn('w:color'), '666666')
+        borders.append(border)
+    answer_style.element.get_or_add_pPr().insert_element_before(borders, 'w:spacing', 'w:ind')
+
     rows = submitted_answer_rows(activity, request)
     if not rows:
         doc.add_paragraph('다운로드할 제출 완료 답안이 없습니다.')
@@ -269,9 +287,7 @@ def export_answer_sheets_docx(request, activity_id):
         table.cell(2, 2).text = '제출 일시'
         table.cell(2, 3).text = submitted_at
         table.cell(3, 0).text = '평가 문항'
-        table.cell(3, 1).merge(table.cell(3, 3)).text = ' '.join(
-            line.strip() for line in row['question'].splitlines() if line.strip()
-        )
+        table.cell(3, 1).merge(table.cell(3, 3)).text = '\n'.join(row['question'].splitlines())
         for row_index, col_index in ((0, 0), (0, 2), (1, 0), (2, 0), (2, 2), (3, 0)):
             label = table.cell(row_index, col_index)
             shading = OxmlElement('w:shd')
@@ -283,16 +299,11 @@ def export_answer_sheets_docx(request, activity_id):
 
         answer_heading = doc.add_heading('작성한 답안', level=2)
         answer_heading.paragraph_format.space_before = Pt(16)
-        answer_heading.paragraph_format.space_after = Pt(6)
+        answer_heading.paragraph_format.space_after = Pt(12)
         answer_heading.paragraph_format.keep_with_next = True
-        # Separate rows give Word and WPS a page break opportunity at each paragraph.
-        lines = row['content'].split('\n')
-        box = doc.add_table(rows=0, cols=1)
-        format_answer_sheet_table(box, (0, 12, 0, 12), inner_borders=False)
         question_number = 0
-        for line_index, line in enumerate(lines):
-            paragraph = box.add_row().cells[0].paragraphs[0]
-            paragraph.paragraph_format.line_spacing = Pt(16.5)
+        for line in row['content'].splitlines():
+            paragraph = doc.add_paragraph(style=answer_style)
             match = re.fullmatch(r'\s*\[([^\]]+)\]\s*', line)
             if match:
                 question_number += 1
@@ -301,10 +312,6 @@ def export_answer_sheets_docx(request, activity_id):
                 paragraph.paragraph_format.space_after = Pt(4)
             else:
                 paragraph.add_run(line)
-            if line_index == 0:
-                paragraph.paragraph_format.space_before = Pt(12)
-            if line_index == len(lines) - 1:
-                paragraph.paragraph_format.space_after = Pt(12)
 
     # 3. 파일 다운로드 응답 생성
     response = HttpResponse(content_type='application/vnd.openxmlformats-officedocument.wordprocessingml.document')
