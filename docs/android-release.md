@@ -54,4 +54,4 @@ cd C:\GitHub\Metaschool
 
 ## 앱 업데이트
 
-업데이트를 배포할 때는 `app/build.gradle`의 `versionCode`를 반드시 올리고, 사용자에게 보이는 `versionName`도 변경합니다. 최초 생성한 서명키를 계속 사용하여 새 APK를 만든 뒤 서버 파일을 교체합니다.
+업데이트를 배포할 때는 `android-student/version.properties`의 `versionCode`를 올리고 `versionName`을 변경합니다. 앱 빌드와 서버 기본값이 이 파일을 함께 읽습니다. 운영 환경에 `ANDROID_STUDENT_APP_VERSION`과 `ANDROID_STUDENT_APP_VERSION_CODE`가 설정되어 있다면 새 버전과 맞춥니다. 기존 서명키로 만든 새 APK를 서버에 업로드한 뒤 웹 코드를 배포하고, `/accounts/student-app/version/` 응답에서 버전과 `apk_available`을 확인합니다.

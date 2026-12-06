@@ -798,7 +798,8 @@ class IngridWebActivity : Activity() {
 
     private fun checkForAppUpdateIfDue() {
         if (!activityInForeground || pageLoading || hasActiveExamSession() ||
-            isExamPageUrl(webView.url.orEmpty()) || fileChooserCallback != null || updateCheckInFlight
+            (!isDashboardPage() && !isUpdateRequiredPage()) ||
+            fileChooserCallback != null || updateCheckInFlight || pendingUpdate != null
         ) return
         val now = SystemClock.elapsedRealtime()
         if (lastUpdateCheckAt != 0L && now - lastUpdateCheckAt < UPDATE_CHECK_INTERVAL_MS) return
@@ -838,10 +839,7 @@ class IngridWebActivity : Activity() {
             runOnUiThread {
                 updateCheckInFlight = false
                 if (isFinishing || isDestroyed) return@runOnUiThread
-                if (available == null) {
-                    lastUpdateCheckAt = SystemClock.elapsedRealtime() -
-                        UPDATE_CHECK_INTERVAL_MS + UPDATE_RETRY_INTERVAL_MS
-                } else {
+                if (available != null) {
                     pendingUpdate = available
                     showPendingUpdateIfSafe()
                 }
@@ -1139,8 +1137,7 @@ class IngridWebActivity : Activity() {
     companion object {
         private const val INGRID_ORIGIN = "https://schoolingrid.com"
         private const val APP_VERSION_URL = "$INGRID_ORIGIN/accounts/student-app/version/"
-        private const val UPDATE_CHECK_INTERVAL_MS = 30 * 60 * 1000L
-        private const val UPDATE_RETRY_INTERVAL_MS = 5 * 60 * 1000L
+        private const val UPDATE_CHECK_INTERVAL_MS = 30_000L
         private const val LOGIN_URL = "https://schoolingrid.com/accounts/login/"
         private const val LOGIN_PATH = "/accounts/login"
         private const val DASHBOARD_PATH = "/accounts/dashboard"

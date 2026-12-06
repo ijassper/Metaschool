@@ -2,6 +2,9 @@ plugins {
     id "com.android.application"
 }
 
+def appVersion = new Properties()
+rootProject.file("version.properties").withInputStream { appVersion.load(it) }
+
 def keystorePropertiesFile = rootProject.file("keystore.properties")
 def keystoreProperties = new Properties()
 if (keystorePropertiesFile.exists()) {
@@ -16,8 +19,8 @@ android {
         applicationId "com.schoolingrid.student"
         minSdk 26
         targetSdk 37
-        versionCode 39
-        versionName "0.3.18"
+        versionCode appVersion.getProperty("versionCode").toInteger()
+        versionName appVersion.getProperty("versionName")
     }
 
     compileOptions {

@@ -139,6 +139,7 @@ def student_app_qr(request):
     return HttpResponse(output.getvalue(), content_type='image/svg+xml')
 
 
+@never_cache
 def student_app_version(request):
     """Android 앱이 로그인 전에 호출하는 공개 버전 정보입니다."""
     return JsonResponse({

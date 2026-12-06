@@ -215,8 +215,15 @@ ANDROID_STUDENT_APK_PATH = os.environ.get(
     'ANDROID_STUDENT_APK_PATH',
     str(BASE_DIR / 'releases' / 'ingrid-student.apk'),
 )
-ANDROID_STUDENT_APP_VERSION = os.environ.get('ANDROID_STUDENT_APP_VERSION', '0.3.16')
-ANDROID_STUDENT_APP_VERSION_CODE = int(os.environ.get('ANDROID_STUDENT_APP_VERSION_CODE', '37'))
+_android_student_build_version = dict(
+    line.split('=', 1)
+    for line in (BASE_DIR / 'android-student' / 'version.properties').read_text(encoding='utf-8').splitlines()
+    if line.strip() and not line.lstrip().startswith('#')
+)
+ANDROID_STUDENT_APP_VERSION = os.environ.get('ANDROID_STUDENT_APP_VERSION', _android_student_build_version['versionName'])
+ANDROID_STUDENT_APP_VERSION_CODE = int(os.environ.get(
+    'ANDROID_STUDENT_APP_VERSION_CODE', _android_student_build_version['versionCode'],
+))
 # 학생 앱은 새 버전 배포 때마다 필수 업데이트합니다.
 ANDROID_STUDENT_MIN_VERSION = ANDROID_STUDENT_APP_VERSION
 ANDROID_STUDENT_MIN_VERSION_CODE = ANDROID_STUDENT_APP_VERSION_CODE
