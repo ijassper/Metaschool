@@ -23,6 +23,18 @@ from docx.shared import Mm, Pt, RGBColor
 from accounts.decorators import teacher_required
 from ..models import Activity, Answer, submission_snapshot_content
 
+
+def answer_items_for_excel(answer, revision, content):
+    if revision:
+        snapshot = revision.content_snapshot or {}
+        if any(str(page or '').strip() for page in snapshot.get('notebook_pages') or []):
+            return content, '', ''
+        items = tuple(snapshot.get(field) or '' for field in ('ans_q1', 'ans_q2', 'ans_q3'))
+    else:
+        items = (answer.ans_q1 or '', answer.ans_q2 or '', answer.ans_q3 or '')
+    return items if any(item.strip() for item in items) else (content, '', '')
+
+
 def submitted_answer_rows(activity, request):
     question = activity.questions.first()
     if question is None:
@@ -59,6 +71,7 @@ def submitted_answer_rows(activity, request):
             rows.append({
                 'student': answer.student,
                 'content': content,
+                'answer_items': answer_items_for_excel(answer, revision, content),
                 'question': question.content,
                 'submitted_at': revision.submitted_at if revision else answer.submitted_at,
             })
@@ -76,23 +89,30 @@ def submission_export_excel(request, activity_id):
     ws = wb.active
     ws.title = "학생답안목록"
     
-    # 2. 헤더 작성 (요청하신 순서: 학년, 반, 번호, 이름, 답안)
-    headers = ['학년', '반', '번호', '이름', '학생 답안']
+    question_titles = (activity.q1_title, activity.q2_title, activity.q3_title)
+    headers = ['학년', '반', '번호', '이름'] + [
+        title.strip() if title and title.strip() else f'문항 {index}'
+        for index, title in enumerate(question_titles, start=1)
+    ]
     ws.append(headers)
     centered = Alignment(horizontal='center', vertical='center')
     answer_alignment = Alignment(horizontal='left', vertical='top', wrap_text=True)
-    for column, width in zip('ABCDE', (5, 5, 5, 8, 50)):
+    question_heading_alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
+    for column, width in zip('ABCDEFG', (5, 5, 5, 8, 50, 50, 50)):
         ws.column_dimensions[column].width = width
-        ws[f'{column}1'].alignment = centered
+        header_cell = ws[f'{column}1']
+        header_cell.alignment = question_heading_alignment if column in 'EFG' else centered
+        header_cell.data_type = 's'
     
     for row in submitted_answer_rows(activity, request):
         student = row['student']
-        ws.append([student.grade, student.class_no, student.number, student.name, row['content']])
-        *student_cells, answer_cell = ws[ws.max_row]
-        for cell in student_cells:
+        ws.append([student.grade, student.class_no, student.number, student.name, *row['answer_items']])
+        cells = ws[ws.max_row]
+        for cell in cells[:4]:
             cell.alignment = centered
-        answer_cell.alignment = answer_alignment
-        answer_cell.data_type = 's'
+        for cell in cells[4:]:
+            cell.alignment = answer_alignment
+            cell.data_type = 's'
 
     # 4. 파일 다운로드 응답 생성
     response = HttpResponse(content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')

@@ -40,12 +40,15 @@ class SubmissionIntegrityTests(TestCase):
         self.answer = Answer.objects.create(student=self.student, question=self.question)
 
     def test_bulk_downloads_use_final_submissions_and_apply_class_filter(self):
+        self.activity.q2_title = '두 번째 문항 내용'
+        self.activity.q3_title = '세 번째 문항 내용'
+        self.activity.save(update_fields=['q2_title', 'q3_title'])
         self.answer.ans_q1 = '제출 후 편집한 초안'
         self.answer.submitted_at = timezone.now()
         self.answer.save()
         AnswerSubmissionRevision.objects.create(
             answer=self.answer, version=1, submitted_at=self.answer.submitted_at,
-            content_snapshot={'ans_q1': '최종 제출한 답안'},
+            content_snapshot={'ans_q1': '최종 제출한 답안', 'ans_q2': '=두 번째 답안', 'ans_q3': '세 번째 답안'},
         )
         draft_student = Student.objects.create(grade=2, class_no=6, number=24, name='Draft student')
         other_student = Student.objects.create(grade=2, class_no=7, number=1, name='Other class')
@@ -69,20 +72,24 @@ class SubmissionIntegrityTests(TestCase):
 
         response = self.client.get(reverse('submission_export_excel', args=[self.activity.pk]), query)
         sheet = load_workbook(BytesIO(response.content)).active
-        self.assertEqual(list(sheet.values)[1:], [(2, 6, 23, 'Student', '최종 제출한 답안')])
-        self.assertEqual([sheet.column_dimensions[column].width for column in 'ABCDE'], [5, 5, 5, 8, 50])
+        self.assertEqual(list(sheet.values), [
+            ('학년', '반', '번호', '이름', '첫 문항', '두 번째 문항 내용', '세 번째 문항 내용'),
+            (2, 6, 23, 'Student', '최종 제출한 답안', '=두 번째 답안', '세 번째 답안'),
+        ])
+        self.assertEqual([sheet.column_dimensions[column].width for column in 'ABCDEFG'], [5, 5, 5, 8, 50, 50, 50])
         for cell in (*sheet[1], *sheet[2][:4]):
             self.assertEqual((cell.alignment.horizontal, cell.alignment.vertical), ('center', 'center'))
-        answer_alignment = sheet['E2'].alignment
-        self.assertEqual((answer_alignment.horizontal, answer_alignment.vertical), ('left', 'top'))
-        self.assertTrue(answer_alignment.wrap_text)
+        for cell in sheet[2][4:]:
+            self.assertEqual((cell.alignment.horizontal, cell.alignment.vertical), ('left', 'top'))
+            self.assertTrue(cell.alignment.wrap_text)
+            self.assertEqual(cell.data_type, 's')
 
         response = self.client.get(reverse('export_answer_sheets_docx', args=[self.activity.pk]), query)
         document = Document(BytesIO(response.content))
         self.assertEqual(len(document.tables), 2)
         self.assertEqual(document.tables[0].cell(2, 1).text, '제출 완료')
         self.assertEqual(document.tables[0].cell(3, 1).text, '문항')
-        self.assertEqual(document.tables[1].cell(0, 0).text, '최종 제출한 답안')
+        self.assertIn('최종 제출한 답안', document.tables[1].cell(0, 0).text)
 
         response = self.client.get(reverse('print_answer_sheets', args=[self.activity.pk]))
         self.assertContains(response, '다른 반 답안')
