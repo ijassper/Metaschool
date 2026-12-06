@@ -340,9 +340,18 @@ def export_answer_sheets_docx(request, activity_id):
 @require_GET
 def preview_answer_sheets_excel(request, activity_id):
     activity = get_object_or_404(Activity, id=activity_id, teacher=request.user)
+    headers = answer_export_headers(activity)
+    rows = submitted_answer_rows(activity, request)
+    visible_items = [
+        index for index, title in enumerate(headers[4:])
+        if title or any(row['answer_items'][index].strip() for row in rows)
+    ]
     return render(request, 'activities/preview_answers_excel.html', {
-        'headers': answer_export_headers(activity),
-        'rows': submitted_answer_rows(activity, request),
+        'headers': headers[:4] + [headers[index + 4] for index in visible_items],
+        'rows': [
+            {**row, 'answer_items': [row['answer_items'][index] for index in visible_items]}
+            for row in rows
+        ],
     })
 
 

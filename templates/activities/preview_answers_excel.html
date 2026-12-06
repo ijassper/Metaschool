@@ -5,10 +5,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Excel 학생답안 미리보기</title>
     <style>
-        body { margin: 16px; color: #212529; font: 14px/1.5 system-ui, sans-serif; }
-        table { border-collapse: collapse; table-layout: fixed; min-width: 100%; width: 72rem; }
-        th, td { border: 1px solid #ced4da; padding: 8px; }
-        th { background: #eef4ef; }
+        :root { color-scheme: light; background: #fff; }
+        body { margin: 0; padding: 0 12px 12px; background: #fff; color: #212529; font: 14px/1.55 system-ui, sans-serif; }
+        table { border-collapse: separate; border-spacing: 0; table-layout: fixed; width: 100%; min-width: 42rem; }
+        th, td { border-right: 1px solid #ced4da; border-bottom: 1px solid #ced4da; padding: 8px; }
+        tr > :first-child { border-left: 1px solid #ced4da; }
+        th { position: sticky; top: 0; z-index: 1; border-top: 1px solid #ced4da; background: #eaf2eb; }
+        td { background: #fff; }
+        tbody tr:nth-child(even) td { background: #f7f9fb; }
         th:nth-child(-n+3) { width: 2.5rem; }
         th:nth-child(4) { width: 4rem; }
         td:nth-child(-n+4) { text-align: center; }

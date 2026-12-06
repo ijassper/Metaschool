@@ -137,6 +137,7 @@ class SubmissionIntegrityTests(TestCase):
         self.client.force_login(self.teacher)
         response = self.client.get(excel_url, {'target': '2_6'})
         self.assertContains(response, '[문항1] 첫 문항')
+        self.assertContains(response, '<th scope="col">', count=5)
         self.assertContains(response, '최종 답안 &lt;예시&gt;')
         self.assertIn('no-store', response['Cache-Control'])
         self.assertNotContains(self.client.get(excel_url, {'target': '2_7'}), '최종 답안')
