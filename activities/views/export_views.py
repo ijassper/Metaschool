@@ -91,7 +91,7 @@ def submission_export_excel(request, activity_id):
     
     question_titles = (activity.q1_title, activity.q2_title, activity.q3_title)
     headers = ['학년', '반', '번호', '이름'] + [
-        title.strip() if title and title.strip() else f'문항 {index}'
+        f'[문항{index}] {title.strip()}' if title and title.strip() else None
         for index, title in enumerate(question_titles, start=1)
     ]
     ws.append(headers)
@@ -181,13 +181,13 @@ def analysis_export_excel(request, activity_id):
     
     return response
 
-def format_answer_sheet_table(table, padding):
+def format_answer_sheet_table(table, padding, *, inner_borders=True):
     table.alignment = WD_TABLE_ALIGNMENT.CENTER
     properties = table._tbl.tblPr
     borders = OxmlElement('w:tblBorders')
     for edge in ('top', 'left', 'bottom', 'right', 'insideH', 'insideV'):
         border = OxmlElement(f'w:{edge}')
-        border.set(qn('w:val'), 'single')
+        border.set(qn('w:val'), 'single' if inner_borders or not edge.startswith('inside') else 'nil')
         border.set(qn('w:sz'), '6')
         border.set(qn('w:color'), '666666')
         borders.append(border)
@@ -269,7 +269,9 @@ def export_answer_sheets_docx(request, activity_id):
         table.cell(2, 2).text = '제출 일시'
         table.cell(2, 3).text = submitted_at
         table.cell(3, 0).text = '평가 문항'
-        table.cell(3, 1).merge(table.cell(3, 3)).text = re.sub(r'\n(?:[ \t]*\n)+', '\n', row['question'])
+        table.cell(3, 1).merge(table.cell(3, 3)).text = ' '.join(
+            line.strip() for line in row['question'].splitlines() if line.strip()
+        )
         for row_index, col_index in ((0, 0), (0, 2), (1, 0), (2, 0), (2, 2), (3, 0)):
             label = table.cell(row_index, col_index)
             shading = OxmlElement('w:shd')
@@ -283,12 +285,13 @@ def export_answer_sheets_docx(request, activity_id):
         answer_heading.paragraph_format.space_before = Pt(16)
         answer_heading.paragraph_format.space_after = Pt(6)
         answer_heading.paragraph_format.keep_with_next = True
-        box = doc.add_table(rows=1, cols=1)
-        format_answer_sheet_table(box, (12, 12, 12, 12))
-        cell = box.cell(0, 0)
+        # Separate rows give Word and WPS a page break opportunity at each paragraph.
+        lines = row['content'].split('\n')
+        box = doc.add_table(rows=0, cols=1)
+        format_answer_sheet_table(box, (0, 12, 0, 12), inner_borders=False)
         question_number = 0
-        for line_index, line in enumerate(row['content'].split('\n')):
-            paragraph = cell.add_paragraph() if line_index else cell.paragraphs[0]
+        for line_index, line in enumerate(lines):
+            paragraph = box.add_row().cells[0].paragraphs[0]
             paragraph.paragraph_format.line_spacing = Pt(16.5)
             match = re.fullmatch(r'\s*\[([^\]]+)\]\s*', line)
             if match:
@@ -298,6 +301,10 @@ def export_answer_sheets_docx(request, activity_id):
                 paragraph.paragraph_format.space_after = Pt(4)
             else:
                 paragraph.add_run(line)
+            if line_index == 0:
+                paragraph.paragraph_format.space_before = Pt(12)
+            if line_index == len(lines) - 1:
+                paragraph.paragraph_format.space_after = Pt(12)
 
     # 3. 파일 다운로드 응답 생성
     response = HttpResponse(content_type='application/vnd.openxmlformats-officedocument.wordprocessingml.document')

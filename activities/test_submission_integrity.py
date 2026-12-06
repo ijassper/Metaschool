@@ -40,6 +40,8 @@ class SubmissionIntegrityTests(TestCase):
         self.answer = Answer.objects.create(student=self.student, question=self.question)
 
     def test_bulk_downloads_use_final_submissions_and_apply_class_filter(self):
+        self.question.content = '  문항 첫 줄\r\n\r\n 둘째 줄\n 셋째 줄  '
+        self.question.save(update_fields=['content'])
         self.activity.q2_title = '두 번째 문항 내용'
         self.activity.q3_title = '세 번째 문항 내용'
         self.activity.save(update_fields=['q2_title', 'q3_title'])
@@ -73,7 +75,7 @@ class SubmissionIntegrityTests(TestCase):
         response = self.client.get(reverse('submission_export_excel', args=[self.activity.pk]), query)
         sheet = load_workbook(BytesIO(response.content)).active
         self.assertEqual(list(sheet.values), [
-            ('학년', '반', '번호', '이름', '첫 문항', '두 번째 문항 내용', '세 번째 문항 내용'),
+            ('학년', '반', '번호', '이름', '[문항1] 첫 문항', '[문항2] 두 번째 문항 내용', '[문항3] 세 번째 문항 내용'),
             (2, 6, 23, 'Student', '최종 제출한 답안', '=두 번째 답안', '세 번째 답안'),
         ])
         self.assertEqual([sheet.column_dimensions[column].width for column in 'ABCDEFG'], [5, 5, 5, 8, 50, 50, 50])
@@ -88,8 +90,10 @@ class SubmissionIntegrityTests(TestCase):
         document = Document(BytesIO(response.content))
         self.assertEqual(len(document.tables), 2)
         self.assertEqual(document.tables[0].cell(2, 1).text, '제출 완료')
-        self.assertEqual(document.tables[0].cell(3, 1).text, '문항')
-        self.assertIn('최종 제출한 답안', document.tables[1].cell(0, 0).text)
+        self.assertEqual(document.tables[0].cell(3, 1).text, '문항 첫 줄 둘째 줄 셋째 줄')
+        answer_lines = [row.cells[0].text for row in document.tables[1].rows]
+        self.assertIn('최종 제출한 답안', answer_lines)
+        self.assertIn('세 번째 답안', answer_lines)
 
         response = self.client.get(reverse('print_answer_sheets', args=[self.activity.pk]))
         self.assertContains(response, '다른 반 답안')
@@ -100,6 +104,16 @@ class SubmissionIntegrityTests(TestCase):
         )
         self.assertContains(response, '다운로드할 제출 완료 답안이 없습니다.')
         self.assertNotContains(response, '<section class="print-page">')
+
+    def test_excel_leaves_unconfigured_question_headers_blank(self):
+        self.activity.q2_title = '  '
+        self.activity.save(update_fields=['q2_title'])
+        self.client.force_login(self.teacher)
+
+        response = self.client.get(reverse('submission_export_excel', args=[self.activity.pk]))
+        self.assertEqual(response.status_code, 200)
+        sheet = load_workbook(BytesIO(response.content)).active
+        self.assertEqual([cell.value for cell in sheet[1][4:]], ['[문항1] 첫 문항', None, None])
 
     def test_teacher_draft_preview_tracks_saved_answer_until_submission(self):
         preview_url = reverse('activity_draft_preview', args=[self.activity.pk, self.student.pk])
