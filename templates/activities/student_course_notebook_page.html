@@ -1,6 +1,5 @@
 {% extends 'base.html' %}
 {% block content %}
-<!-- 기존 OCR 좌우 분할 편집 UI는 현재 화면에서 비활성화했습니다. 데이터와 API는 유지합니다. -->
 <style>
 .archive-shell{max-width:1540px;margin:0 auto}.archive-head{display:flex;align-items:flex-end;justify-content:space-between;gap:18px;margin-bottom:18px;flex-wrap:wrap}.archive-actions{display:flex;align-items:center;gap:9px;flex-wrap:wrap}.archive-stage{position:relative;display:grid;grid-template-columns:minmax(120px,.32fr) minmax(360px,.9fr) minmax(120px,.32fr);align-items:center;gap:clamp(14px,3vw,46px);min-height:calc(100vh - 245px);padding:28px clamp(18px,4vw,64px);overflow:hidden;border:1px solid #e4dbe7;border-radius:28px;background:radial-gradient(circle at 50% 43%,#fff 0,#f6f1f8 48%,#eee7f1 100%);box-shadow:0 15px 40px rgba(65,42,73,.09)}.archive-page{position:relative;display:block;overflow:hidden;background:#fff;box-shadow:0 20px 48px rgba(37,27,41,.22);aspect-ratio:210/297}.archive-page img{width:100%;height:100%;display:block;object-fit:cover}.archive-current{width:min(100%,620px);justify-self:center;border-radius:3px}.archive-side{width:min(100%,260px);opacity:.68;filter:saturate(.72);transition:.2s ease;border-radius:2px}.archive-side:hover{opacity:.95;filter:none;transform:scale(1.025)}.archive-side.prev{justify-self:end}.archive-side.next{justify-self:start}.archive-placeholder{display:flex;align-items:center;justify-content:center;color:#a99eac;background:rgba(255,255,255,.35);box-shadow:none;border:1px dashed #d6cbd9}.page-chip{position:absolute;left:50%;bottom:14px;z-index:3;transform:translateX(-50%);padding:7px 13px;border-radius:999px;background:rgba(30,24,33,.82);color:#fff;font-size:.82rem;font-weight:750;white-space:nowrap}.processing-cover{position:absolute;inset:0;z-index:4;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:rgba(255,255,255,.86);color:#653b73;font-weight:750}.archive-footer{display:flex;align-items:center;justify-content:center;gap:16px;margin-top:16px}.page-dots{display:flex;align-items:center;gap:7px;max-width:55vw;overflow:auto;padding:4px}.page-dot{flex:0 0 auto;width:9px;height:9px;border-radius:50%;background:#cfc4d3}.page-dot.active{width:24px;border-radius:999px;background:#9c4fb5}.page-nav{width:42px;height:42px;display:inline-flex;align-items:center;justify-content:center;border:1px solid #d9cedd;border-radius:50%;background:#fff;color:#70427d;text-decoration:none}.page-nav.disabled{opacity:.3;pointer-events:none}.archive-note{color:#756b79;font-size:.86rem}
 @media(max-width:900px){.archive-stage{grid-template-columns:72px minmax(260px,1fr) 72px;gap:12px;padding:20px 10px;min-height:calc(100vh - 220px)}.archive-side{width:105px}.archive-side.prev{transform:translateX(-44px)}.archive-side.next{transform:translateX(44px)}.archive-current{z-index:2}.archive-side:hover{transform:none}}
@@ -16,7 +15,7 @@
 .archive-ocr h3{font-size:1.05rem;margin:0 0 10px}
 .archive-ocr pre,.archive-ocr textarea{width:100%;font:inherit;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
 .archive-ocr pre{max-height:calc(100dvh - 260px);overflow:auto}
-.archive-ocr textarea{min-height:45vh}
+.archive-ocr textarea{box-sizing:border-box;height:var(--notebook-image-height,45vh);overflow-y:auto;resize:none}
 @media(max-width:600px){.archive-stage.has-ocr{grid-template-columns:minmax(0,1fr)}.archive-ocr pre{max-height:none}}
 </style>
 <div class="container-fluid px-3 px-xl-4 py-3"><div class="archive-shell">
@@ -47,6 +46,7 @@
 <script>
 (function(){
  const cover=document.getElementById('archiveProcessing'),csrf=document.querySelector('[name=csrfmiddlewaretoken]').value;
+ const viewport=document.getElementById('archiveViewport'),image=document.getElementById('archiveCurrentImage');
  const ocrForm = document.getElementById('archiveOcrForm');
  if (ocrForm) {
    const text = document.getElementById('archiveOcrText');
@@ -55,10 +55,20 @@
    const cancel = document.getElementById('cancelArchiveOcr');
    const status = document.getElementById('archiveOcrStatus');
    const save = ocrForm.querySelector('[type="submit"]');
+   function syncEditorHeight() {
+     const height = viewport.getBoundingClientRect().height;
+     if (height > 0) input.style.setProperty('--notebook-image-height', `${height}px`);
+   }
+   if (window.ResizeObserver) {
+     new ResizeObserver(syncEditorHeight).observe(viewport);
+   } else {
+     window.addEventListener('resize', syncEditorHeight);
+   }
    function setEditing(editing) {
      text.hidden = editing;
      edit.hidden = editing;
      ocrForm.hidden = !editing;
+     if (editing) syncEditorHeight();
      (editing ? input : edit).focus();
    }
    edit.addEventListener('click', () => {
@@ -99,7 +109,6 @@
  async function processImage(url,image){let response;try{response=await fetch(url,{method:'POST',headers:{'X-CSRFToken':csrf,'Accept':'application/json'}});}catch(error){throw new Error('서버에 연결하지 못했습니다. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.');}const data=await response.json().catch(()=>({}));if(response.status===410&&data.redirect_url){window.location.replace(data.redirect_url);return;}if(!response.ok){const error=new Error(data.message||'이미지를 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.');error.editUrl=data.edit_url;throw error;}image.src=data.processed_image_url+'?v='+Date.now();}
  async function prepare(){if(cover&&!cover.hidden){try{await processImage("{% url 'course_notebook_page_archive_process' page.id %}",document.getElementById('archiveCurrentImage'));cover.hidden=true;}catch(error){cover.innerHTML='<i class="bi bi-exclamation-triangle fs-3"></i><span></span><div class="d-flex gap-2 flex-wrap justify-content-center"><button type="button" class="btn btn-sm btn-outline-primary" onclick="location.reload()">다시 시도</button></div>';cover.querySelector('span').textContent=error.message;if(error.editUrl){const link=document.createElement('a');link.className='btn btn-sm btn-primary';link.href=error.editUrl;link.textContent='사진 다시 올리기';cover.querySelector('div').appendChild(link);}return;}}for(const side of document.querySelectorAll('.archive-side[data-process-url]')){try{await processImage(side.dataset.processUrl,side.querySelector('img'));side.removeAttribute('data-process-url');}catch(error){console.warn(error);}}}prepare();
  window.addEventListener('DOMContentLoaded',function(){const prompt=document.getElementById('continueUploadModal');if(!prompt||!window.bootstrap)return;bootstrap.Modal.getOrCreateInstance(prompt).show();const cleanUrl=new URL(window.location.href);cleanUrl.searchParams.delete('uploaded');window.history.replaceState({},'',cleanUrl.pathname+cleanUrl.search+cleanUrl.hash);});
- const viewport=document.getElementById('archiveViewport'),image=document.getElementById('archiveCurrentImage');
  const pointers=new Map();let scale=1,offsetX=0,offsetY=0,gesture=null;
  function distance(a,b){return Math.hypot(a.x-b.x,a.y-b.y);}
  function midpoint(a,b){return {x:(a.x+b.x)/2,y:(a.y+b.y)/2};}
