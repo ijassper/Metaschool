@@ -85,55 +85,28 @@
         }
 
         .student-meta {
-            display: flex;
-            justify-content: space-between;
-            align-items: flex-start;
-            gap: 16px;
+            width: 100%;
+            table-layout: fixed;
+            border-collapse: collapse;
             margin-bottom: 1.5rem;
-            padding: 14px 18px;
-            border: 1px solid #dee2e6;
-            border-radius: 16px;
-            background-color: #f8f9fa;
             font-size: 10pt;
-            page-break-inside: avoid;
-            break-inside: avoid;
-            -webkit-print-color-adjust: exact !important;
-            print-color-adjust: exact !important;
+            overflow-wrap: anywhere;
         }
 
-        .student-meta-left,
-        .student-meta-right {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            line-height: 1.5;
-            min-width: 0;
+        .student-meta tr { break-inside: avoid; }
+        .student-meta th,
+        .student-meta td {
+            border: 1px solid #666;
+            padding: 8px 10px;
+            vertical-align: top;
         }
-
-        .student-meta-left {
-            color: #6c757d;
-            flex: 0 0 auto;
+        .student-meta th {
+            width: 18%;
+            background: #f5f6f7;
+            print-color-adjust: exact;
         }
-
-        .student-meta-right {
-            justify-content: flex-end;
-            text-align: right;
-            font-weight: 700;
-            flex: 1 1 auto;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-        }
-
-        .student-meta-label {
-            font-weight: 700;
-            color: #495057;
-        }
-
-        .student-meta-divider {
-            color: #adb5bd;
-            margin: 0 4px;
-        }
+        .student-meta .print-question { white-space: pre-wrap; }
+        .print-empty { padding: 24px; text-align: center; background: #fff; }
 
         .print-section {
             margin-bottom: 16px;
@@ -145,26 +118,6 @@
             margin: 0 0 8px;
             font-size: 11pt;
             font-weight: 700;
-        }
-
-        .text-secondary {
-            color: #6c757d !important;
-        }
-
-        .bg-gray-50,
-        .print-question-panel {
-            background-color: #f9fafb !important;
-            border: 1px solid #e9ecef;
-            -webkit-print-color-adjust: exact !important;
-            print-color-adjust: exact !important;
-        }
-
-        .rounded-xl {
-            border-radius: 12px !important;
-        }
-
-        .p-4 {
-            padding: 16px !important;
         }
 
         .print-question {
@@ -258,26 +211,6 @@
                 break-after: page !important;
             }
 
-            .student-meta {
-                display: flex !important;
-                justify-content: space-between !important;
-                align-items: flex-start !important;
-                flex-direction: row !important;
-            }
-
-            .student-meta-left,
-            .student-meta-right {
-                display: flex !important;
-                align-items: center !important;
-            }
-
-            .student-meta-right {
-                justify-content: flex-end !important;
-                text-align: right !important;
-                white-space: nowrap !important;
-            }
-
-            .print-question-panel,
             .print-box {
                 -webkit-print-color-adjust: exact !important;
                 print-color-adjust: exact !important;
@@ -291,15 +224,19 @@
         }
     </style>
 </head>
-<body data-print-title="{% if students|length == 1 %}[{{ activity.title }}] {{ students.0.grade }}학년{{ students.0.class_no }}반 {{ students.0.name }}{% else %}[{{ activity.title }}] {% if students %}{{ students.0.grade }}학년{{ students.0.class_no }}반{% else %}전체학급{% endif %}{% endif %}">
+<body data-print-title="{{ pdf_filename }}">
 
+    {% if rows %}
     <div class="no-print-bar">
         <button onclick="window.print()" class="btn-print">PDF 인쇄</button>
     </div>
+    {% endif %}
 
     <div id="pdfArea">
-        {% for s in students %}
-            {% include 'components/answer_sheet_print.html' %}
+        {% for row in rows %}
+            {% include 'components/answer_sheet_print.html' with s=row.student %}
+        {% empty %}
+            <p class="print-empty">다운로드할 제출 완료 답안이 없습니다.</p>
         {% endfor %}
     </div>
 

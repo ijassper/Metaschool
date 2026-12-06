@@ -1,10 +1,14 @@
 import json
+from io import BytesIO
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
+
+from docx import Document
+from openpyxl import load_workbook
 
 from accounts.models import Student
 from .models import (
@@ -34,6 +38,55 @@ class SubmissionIntegrityTests(TestCase):
         self.activity.target_students.add(self.student)
         self.question = Question.objects.create(activity=self.activity, content='문항')
         self.answer = Answer.objects.create(student=self.student, question=self.question)
+
+    def test_bulk_downloads_use_final_submissions_and_apply_class_filter(self):
+        self.answer.ans_q1 = '제출 후 편집한 초안'
+        self.answer.submitted_at = timezone.now()
+        self.answer.save()
+        AnswerSubmissionRevision.objects.create(
+            answer=self.answer, version=1, submitted_at=self.answer.submitted_at,
+            content_snapshot={'ans_q1': '최종 제출한 답안'},
+        )
+        draft_student = Student.objects.create(grade=2, class_no=6, number=24, name='Draft student')
+        other_student = Student.objects.create(grade=2, class_no=7, number=1, name='Other class')
+        self.activity.target_students.add(draft_student, other_student)
+        Answer.objects.create(student=draft_student, question=self.question, ans_q1='응시 중 초안')
+        blank_student = Student.objects.create(grade=2, class_no=6, number=25, name='Blank student')
+        self.activity.target_students.add(blank_student)
+        Answer.objects.create(student=blank_student, question=self.question, submitted_at=timezone.now())
+        Answer.objects.create(
+            student=other_student, question=self.question,
+            ans_q1='다른 반 답안', submitted_at=timezone.now(),
+        )
+        self.client.force_login(self.teacher)
+        query = {'target': '2_6'}
+        response = self.client.get(reverse('print_answer_sheets', args=[self.activity.pk]), query)
+        self.assertContains(response, '최종 제출한 답안')
+        self.assertContains(response, '<section class="print-page">', count=1)
+        self.assertNotContains(response, '초안')
+        self.assertNotContains(response, '다른 반 답안')
+        self.assertContains(response, '<th scope="row">평가 문항</th>')
+
+        response = self.client.get(reverse('submission_export_excel', args=[self.activity.pk]), query)
+        sheet = load_workbook(BytesIO(response.content)).active
+        self.assertEqual(list(sheet.values)[1:], [(2, 6, 23, 'Student', '최종 제출한 답안')])
+
+        response = self.client.get(reverse('export_answer_sheets_docx', args=[self.activity.pk]), query)
+        document = Document(BytesIO(response.content))
+        self.assertEqual(len(document.tables), 1)
+        self.assertEqual(document.tables[0].cell(2, 1).text, '제출 완료')
+        self.assertEqual(document.tables[0].cell(3, 1).text, '문항')
+        self.assertEqual(document.paragraphs[-1].text, '최종 제출한 답안')
+
+        response = self.client.get(reverse('print_answer_sheets', args=[self.activity.pk]))
+        self.assertContains(response, '다른 반 답안')
+        self.assertContains(response, '<section class="print-page">', count=2)
+
+        response = self.client.get(
+            reverse('print_answer_sheets', args=[self.activity.pk]), {'q': 'Draft student'},
+        )
+        self.assertContains(response, '다운로드할 제출 완료 답안이 없습니다.')
+        self.assertNotContains(response, '<section class="print-page">')
 
     def test_teacher_draft_preview_tracks_saved_answer_until_submission(self):
         preview_url = reverse('activity_draft_preview', args=[self.activity.pk, self.student.pk])

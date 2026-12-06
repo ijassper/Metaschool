@@ -664,10 +664,8 @@ class PdfViewerTests(SimpleTestCase):
         self.assertIn('print-question-panel', modal_source)
         self.assertIn('백지 제출', modal_source)
 
-        self.assertIn("{% include 'components/answer_sheet_print.html' %}", print_source)
-        self.assertIn('student-meta-left', print_source)
-        self.assertIn('student-meta-right', print_source)
-        self.assertIn('justify-content: space-between', print_source)
+        self.assertIn("{% include 'components/answer_sheet_print.html'", print_source)
+        self.assertIn('border-collapse: collapse', print_source)
         self.assertIn('font-size: 10pt', print_source)
         self.assertIn('page-break-inside: auto', print_source)
         self.assertIn('break-inside: auto', print_source)
@@ -675,28 +673,14 @@ class PdfViewerTests(SimpleTestCase):
         self.assertIn('-webkit-box-decoration-break: clone', print_source)
         self.assertIn('data-format-answer-titles', print_source)
         self.assertIn('titleMatch = line.match', print_source)
-        self.assertIn('백지 제출', print_source)
-        self.assertNotIn('activity-title', print_source)
-        self.assertNotIn('<table', print_source.lower())
-
-        self.assertIn('student-meta-left', print_component_source)
-        self.assertIn('student-meta-right', print_component_source)
-        self.assertIn('문항 1. 평가 문항', print_component_source)
-        self.assertIn('print-question-panel bg-gray-50 rounded-xl p-4', print_component_source)
-        self.assertIn('백지 제출', print_component_source)
+        self.assertIn('<table class="student-meta"', print_component_source)
+        for label in ('응시 과목', '평가명', '응시자 정보', '제출 상태', '제출 일시', '평가 문항'):
+            self.assertIn(label, print_component_source)
+        self.assertIn('colspan="3"', print_component_source)
 
     def test_bulk_print_view_and_iframe_preview_are_resilient(self):
-        export_view_source = (
-            Path(settings.BASE_DIR) / 'activities' / 'views' / 'export_views.py'
-        ).read_text(encoding='utf-8')
-        result_source = get_template(
-            'activities/activity_result.html'
-        ).template.source
+        result_source = get_template('activities/activity_result.html').template.source
 
-        self.assertIn('students = list(students)', export_view_source)
-        self.assertIn('answers_by_student_id', export_view_source)
-        self.assertIn("select_related('student', 'question')", export_view_source)
-        self.assertNotIn('activity.get_student_answer(s)', export_view_source)
         self.assertIn('id="pdfPreviewStatus"', result_source)
         self.assertIn("iframe.getAttribute('src') === 'about:blank'", result_source)
         self.assertIn('일괄 출력 화면이 비어 있습니다.', result_source)
