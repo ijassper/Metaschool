@@ -665,7 +665,8 @@ class PdfViewerTests(SimpleTestCase):
         self.assertIn('백지 제출', modal_source)
 
         self.assertIn("{% include 'components/answer_sheet_print.html'", print_source)
-        self.assertIn('border-collapse: collapse', print_source)
+        self.assertIn('border-collapse: separate', print_source)
+        self.assertIn('.student-meta,\n        .print-box {\n            border: 1px solid #666;\n            border-radius: 12px;', print_source)
         self.assertIn('font-size: 10pt', print_source)
         self.assertIn('page-break-inside: auto', print_source)
         self.assertIn('break-inside: auto', print_source)

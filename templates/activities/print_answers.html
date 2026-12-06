@@ -84,10 +84,17 @@
             letter-spacing: 0.18em;
         }
 
+        .student-meta,
+        .print-box {
+            border: 1px solid #666;
+            border-radius: 12px;
+        }
+
         .student-meta {
             width: 100%;
             table-layout: fixed;
-            border-collapse: collapse;
+            border-collapse: separate;
+            border-spacing: 0;
             margin-bottom: 1.5rem;
             font-size: 10pt;
             overflow-wrap: anywhere;
@@ -96,10 +103,13 @@
         .student-meta tr { break-inside: avoid; }
         .student-meta th,
         .student-meta td {
-            border: 1px solid #666;
             padding: 8px 10px;
             vertical-align: top;
         }
+        .student-meta tr + tr > * { border-top: 1px solid #666; }
+        .student-meta tr > * + * { border-left: 1px solid #666; }
+        .student-meta tr:first-child > :first-child { border-top-left-radius: 11px; }
+        .student-meta tr:last-child > :first-child { border-bottom-left-radius: 11px; }
         .student-meta th {
             width: 18%;
             background: #f5f6f7;
@@ -134,8 +144,6 @@
         .print-box {
             min-height: 0;
             padding: 16px;
-            border: 1px solid #dee2e6;
-            border-radius: 12px;
             background: #fff;
             white-space: pre-wrap;
             word-break: break-word;

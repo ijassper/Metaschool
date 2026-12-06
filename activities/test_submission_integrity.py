@@ -73,10 +73,10 @@ class SubmissionIntegrityTests(TestCase):
 
         response = self.client.get(reverse('export_answer_sheets_docx', args=[self.activity.pk]), query)
         document = Document(BytesIO(response.content))
-        self.assertEqual(len(document.tables), 1)
+        self.assertEqual(len(document.tables), 2)
         self.assertEqual(document.tables[0].cell(2, 1).text, '제출 완료')
         self.assertEqual(document.tables[0].cell(3, 1).text, '문항')
-        self.assertEqual(document.paragraphs[-1].text, '최종 제출한 답안')
+        self.assertEqual(document.tables[1].cell(0, 0).text, '최종 제출한 답안')
 
         response = self.client.get(reverse('print_answer_sheets', args=[self.activity.pk]))
         self.assertContains(response, '다른 반 답안')

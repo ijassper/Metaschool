@@ -1,5 +1,7 @@
 # 엑셀/워드 출력 (submission_export_excel 등)
 
+import re
+
 from django.shortcuts import render, get_object_or_404
 from django.contrib.auth.decorators import login_required
 from django.http import HttpResponse
@@ -10,8 +12,10 @@ from django.db.models import Q
 # 엑셀 및 워드 라이브러리
 from openpyxl import Workbook
 from docx import Document
-from docx.shared import Pt
+from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
+from docx.shared import Mm, Pt, RGBColor
 
 # 커스텀 데코레이터 및 모델 임포트
 from accounts.decorators import teacher_required
@@ -146,32 +150,78 @@ def analysis_export_excel(request, activity_id):
     
     return response
 
+def format_answer_sheet_table(table, padding):
+    properties = table._tbl.tblPr
+    borders = OxmlElement('w:tblBorders')
+    for edge in ('top', 'left', 'bottom', 'right', 'insideH', 'insideV'):
+        border = OxmlElement(f'w:{edge}')
+        border.set(qn('w:val'), 'single')
+        border.set(qn('w:sz'), '6')
+        border.set(qn('w:color'), '666666')
+        borders.append(border)
+    properties.insert_element_before(borders, 'w:tblLayout', 'w:tblLook')
+
+    margins = OxmlElement('w:tblCellMar')
+    for edge, points in zip(('top', 'left', 'bottom', 'right'), padding):
+        margin = OxmlElement(f'w:{edge}')
+        margin.set(qn('w:w'), str(Pt(points).twips))
+        margin.set(qn('w:type'), 'dxa')
+        margins.append(margin)
+    properties.insert_element_before(margins, 'w:tblLook')
+
+
 # [3] 개별 답안지 워드 출력 (인쇄용 양식)
 @login_required
 @teacher_required
 def export_answer_sheets_docx(request, activity_id):
     activity = get_object_or_404(Activity, id=activity_id, teacher=request.user)
     
-    # 1. 워드 문서 생성 및 기본 설정
     doc = Document()
-    
+    section = doc.sections[0]
+    section.page_width = Mm(210)
+    section.page_height = Mm(297)
+    section.top_margin = section.bottom_margin = Mm(12)
+    section.left_margin = section.right_margin = Mm(12)
+
+    for style_name, size, bold in [('Normal', 10, False), ('Title', 14, True), ('Heading 2', 11, True)]:
+        style = doc.styles[style_name]
+        style.font.name = 'Malgun Gothic'
+        style.font.size = Pt(size)
+        style.font.bold = bold
+        style.font.color.rgb = RGBColor(0, 0, 0)
+        style.element.get_or_add_rPr().get_or_add_rFonts().set(qn('w:eastAsia'), 'Malgun Gothic')
+        style.paragraph_format.space_before = Pt(0)
+        style.paragraph_format.space_after = Pt(0)
+        style.paragraph_format.line_spacing = 1.55
+
+    title_properties = doc.styles['Title'].element.get_or_add_pPr()
+    title_border = title_properties.find(qn('w:pBdr'))
+    if title_border is not None:
+        title_properties.remove(title_border)
+
     rows = submitted_answer_rows(activity, request)
     if not rows:
         doc.add_paragraph('다운로드할 제출 완료 답안이 없습니다.')
 
     for index, row in enumerate(rows):
-        if index:
-            doc.add_page_break()
-
         student = row['student']
         submitted_at = timezone.localtime(row['submitted_at']).strftime('%Y-%m-%d %H:%M')
         student_info = f'{student.grade}학년 {student.class_no}반 {student.number}번 {student.name}'
         if student.school:
             student_info = f'{student.school.name} · {student_info}'
 
-        doc.add_heading('학생 답안지', level=1)
+        title = doc.add_paragraph('학생 답안지', style='Title')
+        title.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        title.paragraph_format.page_break_before = index > 0
+        title.paragraph_format.keep_with_next = True
+        title.paragraph_format.space_after = Pt(9)
         table = doc.add_table(rows=4, cols=4)
-        table.style = 'Table Grid'
+        table.autofit = False
+        format_answer_sheet_table(table, (6, 8, 6, 8))
+        for column, width in zip(table.columns, (33.5, 59.5, 33.5, 59.5)):
+            column.width = Mm(width)
+            for cell in column.cells:
+                cell.width = column.width
         table.cell(0, 0).text = '응시 과목'
         table.cell(0, 1).text = activity.subject_name or activity.section
         table.cell(0, 2).text = '평가명'
@@ -184,22 +234,34 @@ def export_answer_sheets_docx(request, activity_id):
         table.cell(2, 3).text = submitted_at
         table.cell(3, 0).text = '평가 문항'
         table.cell(3, 1).merge(table.cell(3, 3)).text = row['question']
-        doc.add_heading('작성한 답안', level=2)
-        doc.add_paragraph(row['content'])
+        for row_index, col_index in ((0, 0), (0, 2), (1, 0), (2, 0), (2, 2), (3, 0)):
+            label = table.cell(row_index, col_index)
+            shading = OxmlElement('w:shd')
+            shading.set(qn('w:fill'), 'F5F6F7')
+            label._tc.get_or_add_tcPr().append(shading)
+            paragraph = label.paragraphs[0]
+            paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            paragraph.runs[0].bold = True
 
-        # [디테일] 표 내부 텍스트 폰트 설정 (한글 깨짐 방지)
-        for row in table.rows:
-            for cell in row.cells:
-                for paragraph in cell.paragraphs:
-                    for run in paragraph.runs:
-                        run.font.size = Pt(10)
-                        
-                        # --- [안전한 한글 폰트 설정 로직] ---
-                        r = run._element
-                        rPr = r.get_or_add_rPr() # 속성 요소가 없으면 생성
-                        rFonts = rPr.get_or_add_rFonts() # 폰트 요소가 없으면 생성
-                        rFonts.set(qn('w:eastAsia'), '함초롬바탕') # 한글 폰트 강제 지정
-                        # -----------------------------------
+        answer_heading = doc.add_heading('작성한 답안', level=2)
+        answer_heading.paragraph_format.space_before = Pt(16)
+        answer_heading.paragraph_format.space_after = Pt(6)
+        answer_heading.paragraph_format.keep_with_next = True
+        box = doc.add_table(rows=1, cols=1)
+        format_answer_sheet_table(box, (12, 12, 12, 12))
+        cell = box.cell(0, 0)
+        question_number = 0
+        for line_index, line in enumerate(row['content'].split('\n')):
+            paragraph = cell.add_paragraph() if line_index else cell.paragraphs[0]
+            paragraph.paragraph_format.line_spacing = 1.65
+            match = re.fullmatch(r'\s*\[([^\]]+)\]\s*', line)
+            if match:
+                question_number += 1
+                paragraph.add_run(f'문항 {question_number}. {match[1].strip()}').bold = True
+                paragraph.paragraph_format.keep_with_next = True
+                paragraph.paragraph_format.space_after = Pt(4)
+            else:
+                paragraph.add_run(line)
 
     # 3. 파일 다운로드 응답 생성
     response = HttpResponse(content_type='application/vnd.openxmlformats-officedocument.wordprocessingml.document')
