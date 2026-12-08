@@ -105,6 +105,9 @@
   .student-note-link{display:block;margin-bottom:7px;padding:10px;border:2px solid transparent;border-radius:18px;background:rgba(255,255,255,.86);color:#34303a;text-decoration:none;transition:.2s ease}
   .student-note-link:hover{color:#34303a;transform:translateY(-3px);border-color:#74c0fc;background:#fff;box-shadow:0 6px 15px rgba(0,0,0,.05)}
   .student-note-link:focus-visible{outline:3px solid rgba(145,72,170,.28);outline-offset:2px}
+  .student-note-link[aria-disabled="true"]{cursor:wait}
+  .student-note-link:not(.is-opening) .student-note-opening,
+  .student-note-link.is-opening .student-note-open{display:none}
   .student-note-top{display:flex;align-items:center;justify-content:space-between;gap:7px;margin-bottom:7px}
   .student-note-subject{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#85409d;font-size:.84rem;font-weight:850}
   .student-note-status{flex:0 0 auto;padding:3px 7px;border-radius:999px;background:#f5f1f7;color:#746878;font-size:.78rem;font-weight:750}
@@ -119,7 +122,7 @@
   .student-note-bottom{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:7px;padding-top:7px;border-top:1.5px dashed rgba(92,72,103,.25)}
   .student-note-stats{display:flex;min-width:0;gap:8px;color:#6f6473;font-size:.8rem}
   .student-note-stats span{white-space:nowrap}
-  .student-note-open{flex:0 0 auto;color:#8b479f;font-size:.82rem;font-weight:800;white-space:nowrap}
+  .student-note-open,.student-note-opening{flex:0 0 auto;color:#8b479f;font-size:.82rem;font-weight:800;white-space:nowrap}
 
   /* 5. 카테고리 블록 디자인 (높이 고정) */
   .category-block {
@@ -652,7 +655,7 @@
         {% if block.course_notebooks %}
           <div class="course-notebook-slot">
             {% for notebook in block.course_notebooks %}
-              <a class="student-note-link" href="{% url 'student_course_notebook' notebook.id %}" aria-label="{{ notebook.subject }} {{ notebook.title }} 노트 열기">
+              <a class="student-note-link" data-open-course-notebook href="{% url 'student_course_notebook' notebook.id %}" aria-label="{{ notebook.subject }} {{ notebook.title }} 노트 열기">
                 <span class="student-note-top">
                   <span class="student-note-subject"><i class="bi bi-journal-text me-1"></i>교과 수업 노트 · {{ notebook.subject }}</span>
                   <span class="student-note-status{% if notebook.my_page_count %} has-pages{% endif %}">{% if notebook.my_page_count %}내 노트 {{ notebook.my_page_count }}장{% else %}노트 시작{% endif %}</span>
@@ -662,7 +665,7 @@
                   <span class="student-note-copy"><strong class="student-note-title">{{ notebook.title }}</strong><span class="student-note-description">{{ notebook.description|default:'수업 중 작성한 손글씨 노트를 촬영해 보관하세요.' }}</span></span>
                 </span>
                 <span class="student-note-meta">{{ notebook.academic_year }}학년도 · {{ notebook.get_semester_display }} · {{ notebook.teacher.name }} 선생님</span>
-                <span class="student-note-bottom"><span class="student-note-stats"><span><i class="bi bi-diagram-3 me-1"></i>단원 {{ notebook.section_count }}</span><span><i class="bi bi-paperclip me-1"></i>교재 {{ notebook.material_count }}</span></span><span class="student-note-open">노트 열기 <i class="bi bi-chevron-right"></i></span></span>
+                <span class="student-note-bottom"><span class="student-note-stats"><span><i class="bi bi-diagram-3 me-1"></i>단원 {{ notebook.section_count }}</span><span><i class="bi bi-paperclip me-1"></i>교재 {{ notebook.material_count }}</span></span><span class="student-note-open">노트 열기 <i class="bi bi-chevron-right"></i></span><span class="student-note-opening">노트 여는 중…</span></span>
               </a>
             {% endfor %}
           </div>
@@ -697,9 +700,43 @@
     {% endfor %}
   </div>
 </div>
+<div id="notebookNavigationStatus" class="visually-hidden" role="status"></div>
 <script>
   document.addEventListener('DOMContentLoaded', function () {
     const csrfToken = '{{ csrf_token }}';
+    const notebookLinks = document.querySelectorAll('[data-open-course-notebook]');
+    const notebookStatus = document.getElementById('notebookNavigationStatus');
+    let openingLink = null;
+    let navigationTimeout = null;
+
+    function resetNotebookNavigation() {
+      if (!openingLink) return;
+      window.clearTimeout(navigationTimeout);
+      openingLink.classList.remove('is-opening');
+      openingLink = null;
+      notebookStatus.textContent = '';
+      notebookLinks.forEach((link) => link.removeAttribute('aria-disabled'));
+    }
+
+    notebookLinks.forEach(function (link) {
+      link.addEventListener('click', function (event) {
+        if (event.defaultPrevented || event.button !== 0 ||
+            event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        if (openingLink) {
+          event.preventDefault();
+          return;
+        }
+        openingLink = link;
+        openingLink.classList.add('is-opening');
+        notebookStatus.textContent = '노트를 여는 중입니다.';
+        notebookLinks.forEach((item) => item.setAttribute('aria-disabled', 'true'));
+        navigationTimeout = window.setTimeout(resetNotebookNavigation, 15000);
+      });
+    });
+    window.addEventListener('pageshow', function (event) {
+      if (event.persisted) resetNotebookNavigation();
+    });
+
     const cardsForActivity = function (activityId) {
       return Array.from(document.querySelectorAll('.eval-item-card[data-activity-id]')).filter(function (card) {
         return card.dataset.activityId === activityId;
