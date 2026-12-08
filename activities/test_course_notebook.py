@@ -828,6 +828,56 @@ class CourseNotebookSubmissionStatusTests(TestCase):
         self.assertEqual(len(response.context['pages']), 1)
         self.assertIsNone(response.context['next_page'])
 
+    def test_teacher_reader_opens_neighbor_at_first_page_of_same_section(self):
+        current_page = CourseNotebookPage.objects.get(student=self.submitted_student)
+        other_section = CourseNotebookSection.objects.create(
+            notebook=self.notebook, title='다른 단원', depth=0, position=1,
+        )
+        fallback = CourseNotebookPage.objects.create(
+            notebook=self.notebook, student=self.empty_student, section=other_section,
+            image='course_notebooks/fallback.jpg',
+        )
+        current_url = reverse('course_notebook_teacher_page', args=[
+            self.notebook.id, self.submitted_student.id, current_page.id,
+        ])
+        response = self.client.get(current_url)
+        self.assertEqual(response.context['next_student_page'], fallback)
+
+        for sort_order in (2, 1):
+            first_in_section = CourseNotebookPage.objects.create(
+                notebook=self.notebook, student=self.empty_student, section=self.section,
+                sort_order=sort_order, image='course_notebooks/next.jpg',
+            )
+        response = self.client.get(current_url, {'from': 'date', 'note_date': '2026-12-08'})
+        neighbor_url = reverse('course_notebook_teacher_page', args=[
+            self.notebook.id, self.empty_student.id, first_in_section.id,
+        ])
+        self.assertContains(response, f'href="{neighbor_url}?from=date&amp;note_date=2026-12-08"')
+        neighbor = self.client.get(neighbor_url)
+        self.assertEqual(neighbor.context['current_number'], 1)
+        self.assertEqual(neighbor.context['previous_student_page'], current_page)
+
+    def test_teacher_can_edit_and_delete_only_own_students_page(self):
+        page = CourseNotebookPage.objects.get(student=self.submitted_student)
+        args = [self.notebook.id, self.submitted_student.id, page.id]
+        url = reverse('course_notebook_teacher_page_edit', args=args) + '?from=date&note_date=2026-12-08'
+        detail = reverse('course_notebook_teacher_page', args=args) + '?from=date&note_date=2026-12-08'
+        payload = {'action': 'save', 'memo': '교사 수정', 'note_date': '2026-12-08', 'section': self.section.id}
+        self.assertEqual(self.client.get(url).context['detail_url'], detail)
+        self.client.force_login(self.other_teacher)
+        self.assertEqual(self.client.post(url, payload).status_code, 404)
+        self.client.force_login(self.teacher)
+        self.assertRedirects(self.client.post(url, payload), detail, fetch_redirect_response=False)
+        page.refresh_from_db()
+        self.assertEqual(page.memo, '교사 수정')
+        self.assertEqual(page.note_date, date(2026, 12, 8))
+        self.assertRedirects(
+            self.client.post(url, {'action': 'delete'}),
+            reverse('course_notebook_student_status', args=args[:2]),
+            fetch_redirect_response=False,
+        )
+        self.assertFalse(CourseNotebookPage.objects.filter(pk=page.id).exists())
+
     def test_teacher_pdf_includes_descendant_pages_and_checks_ownership(self):
         child = CourseNotebookSection.objects.create(
             notebook=self.notebook, parent=self.section,

@@ -944,16 +944,44 @@ def course_notebook_student_status(request, notebook_id, student_id):
     })
 
 
+def _teacher_notebook_page(user, notebook_id, student_id, page_id):
+    return get_object_or_404(
+        CourseNotebookPage.objects.select_related('notebook', 'student', 'section'),
+        id=page_id, notebook_id=notebook_id, student_id=student_id,
+        notebook__teacher=user, notebook__target_students=student_id,
+    )
+
+
+def _teacher_notebook_reader_context(request):
+    source = request.GET.get('from')
+    if source == 'period':
+        filters = [(key, request.GET[key]) for key in (
+            'start_date', 'end_date', 'notebook', 'subject', 'grade', 'class_no', 'q', 'page',
+        ) if request.GET.get(key)]
+        return {
+            'from_period': True,
+            'period_return_url': reverse('course_notebook_period_review') + '?' + urlencode(filters),
+            'reader_query': '?' + urlencode([('from', 'period'), *filters]),
+        }
+    if source == 'date':
+        date_filter = _parse_notebook_date(request.GET.get('note_date', ''))
+        filters = [('from', 'date')]
+        if date_filter:
+            filters.append(('note_date', date_filter.isoformat()))
+        return {
+            'from_date': True,
+            'date_filter': date_filter.isoformat() if date_filter else '',
+            'reader_query': '?' + urlencode(filters),
+        }
+    return {'reader_query': ''}
+
+
 @login_required
 @teacher_required
 @require_http_methods(['GET'])
 def course_notebook_teacher_page(request, notebook_id, student_id, page_id):
-    notebook = get_object_or_404(CourseNotebook, id=notebook_id, teacher=request.user)
-    student = get_object_or_404(notebook.target_students, id=student_id)
-    page = get_object_or_404(
-        CourseNotebookPage.objects.select_related('section'),
-        id=page_id, notebook=notebook, student=student,
-    )
+    page = _teacher_notebook_page(request.user, notebook_id, student_id, page_id)
+    notebook, student = page.notebook, page.student
     pages = list(CourseNotebookPage.objects.filter(
         notebook=notebook, student=student, section_id=page.section_id,
     ).order_by('sort_order', 'created_at', 'id'))
@@ -962,22 +990,28 @@ def course_notebook_teacher_page(request, notebook_id, student_id, page_id):
         course_notebook_pages__notebook=notebook,
     ).distinct().order_by('grade', 'class_no', 'number', 'name', 'id').values_list('id', flat=True))
     student_index = student_ids_with_pages.index(student.id)
-    from_period = request.GET.get('from') == 'period'
-    period_filters = [(key, request.GET[key]) for key in (
-        'start_date', 'end_date', 'notebook', 'subject', 'grade', 'class_no', 'q', 'page',
-    ) if request.GET.get(key)]
+    previous_student_id = student_ids_with_pages[student_index - 1] if student_index else None
+    next_student_id = student_ids_with_pages[student_index + 1] if student_index + 1 < len(student_ids_with_pages) else None
+    neighbor_pages = CourseNotebookPage.objects.filter(
+        notebook=notebook, student_id__in=[previous_student_id, next_student_id],
+    ).order_by('sort_order', 'created_at', 'id')
+    neighbor_first_pages = {}
+    for neighbor_id in (previous_student_id, next_student_id):
+        if neighbor_id is None:
+            continue
+        student_pages = neighbor_pages.filter(student_id=neighbor_id)
+        neighbor_first_pages[neighbor_id] = (
+            student_pages.filter(section_id=page.section_id).first()
+            or student_pages.order_by(F('section__position').asc(nulls_last=True), 'sort_order', 'created_at', 'id').first()
+        )
     return render(request, 'activities/course_notebook_teacher_page.html', {
         'notebook': notebook, 'student': student, 'page': page,
         'pages': pages, 'current_number': index + 1,
         'previous_page': pages[index - 1] if index else None,
         'next_page': pages[index + 1] if index + 1 < len(pages) else None,
-        'previous_student_id': student_ids_with_pages[student_index - 1] if student_index else None,
-        'next_student_id': student_ids_with_pages[student_index + 1] if student_index + 1 < len(student_ids_with_pages) else None,
-        'from_date': request.GET.get('from') == 'date',
-        'date_filter': request.GET.get('note_date', '') if _parse_notebook_date(request.GET.get('note_date', '')) else '',
-        'from_period': from_period,
-        'period_return_url': reverse('course_notebook_period_review') + '?' + urlencode(period_filters),
-        'period_page_query': '?' + urlencode([('from', 'period'), *period_filters]) if from_period else '',
+        'previous_student_page': neighbor_first_pages.get(previous_student_id),
+        'next_student_page': neighbor_first_pages.get(next_student_id),
+        **_teacher_notebook_reader_context(request),
     })
 
 
@@ -1429,22 +1463,40 @@ def student_course_notebook_page(request, page_id):
 def student_course_notebook_page_edit(request, page_id):
     """학생이 자신이 제출한 노트 한 페이지를 수정하거나 삭제한다."""
     page = _student_notebook_page(request.user, page_id)
+    detail_url = reverse('student_course_notebook_page', args=[page.id])
+    section_value = page.section_id or 'general'
+    deleted_url = f"{reverse('student_course_notebook', args=[page.notebook_id])}?section={section_value}#sectionNotes"
+    return _edit_course_notebook_page(request, page, detail_url, deleted_url)
+
+
+@login_required
+@teacher_required
+@require_http_methods(['GET', 'POST'])
+def course_notebook_teacher_page_edit(request, notebook_id, student_id, page_id):
+    page = _teacher_notebook_page(request.user, notebook_id, student_id, page_id)
+    detail_url = reverse('course_notebook_teacher_page', args=[notebook_id, student_id, page_id])
+    detail_url += _teacher_notebook_reader_context(request)['reader_query']
+    deleted_url = reverse('course_notebook_student_status', args=[notebook_id, student_id])
+    return _edit_course_notebook_page(request, page, detail_url, deleted_url)
+
+
+def _edit_course_notebook_page(request, page, detail_url, deleted_url):
     sections = list(page.notebook.sections.all())
+    edit_context = {
+        'page': page, 'notebook': page.notebook, 'sections': sections, 'detail_url': detail_url,
+    }
     if request.method == 'POST':
         action = request.POST.get('action')
         if action not in ('save', 'delete'):
             raise Http404
         if action == 'delete':
-            notebook_id = page.notebook_id
-            section_id = page.section_id
             files = [(field.storage, field.name) for field in (page.image, page.processed_image) if field.name]
             with transaction.atomic():
                 page.delete()  # 연결된 포스트잇도 함께 삭제한다.
                 for storage, name in files:
                     transaction.on_commit(lambda storage=storage, name=name: storage.delete(name))
             messages.success(request, '선택한 노트 페이지를 삭제했습니다.')
-            section_value = section_id if section_id else 'general'
-            return redirect(f"{reverse('student_course_notebook', args=[notebook_id])}?section={section_value}#sectionNotes")
+            return redirect(deleted_url)
 
         memo = request.POST.get('memo', '').strip()
         date_value = request.POST.get('note_date', '').strip()
@@ -1472,9 +1524,7 @@ def student_course_notebook_page_edit(request, page_id):
                     _validate_notebook_image(uploaded)
                 except ValueError as exc:
                     messages.error(request, str(exc))
-                    return render(request, 'activities/student_course_notebook_page_edit.html', {
-                        'page': page, 'notebook': page.notebook, 'sections': sections,
-                    })
+                    return render(request, 'activities/student_course_notebook_page_edit.html', edit_context)
             if rotation:
                 try:
                     source = uploaded or page.image
@@ -1482,9 +1532,7 @@ def student_course_notebook_page_edit(request, page_id):
                     uploaded = _rotated_notebook_image(source, rotation)
                 except (UnidentifiedImageError, OSError, ValueError):
                     messages.error(request, '회전할 사진을 읽을 수 없습니다. 다른 이미지를 선택해 주세요.')
-                    return render(request, 'activities/student_course_notebook_page_edit.html', {
-                        'page': page, 'notebook': page.notebook, 'sections': sections,
-                    })
+                    return render(request, 'activities/student_course_notebook_page_edit.html', edit_context)
             old_files = []
             if uploaded:
                 old_files = [(field.storage, field.name) for field in (page.image, page.processed_image) if field.name]
@@ -1518,13 +1566,9 @@ def student_course_notebook_page_edit(request, page_id):
                     for storage, name in old_files:
                         transaction.on_commit(lambda storage=storage, name=name: storage.delete(name))
             messages.success(request, '노트 페이지를 수정했습니다.')
-            return redirect('student_course_notebook_page', page_id=page.id)
+            return redirect(detail_url)
 
-    return render(request, 'activities/student_course_notebook_page_edit.html', {
-        'page': page,
-        'notebook': page.notebook,
-        'sections': sections,
-    })
+    return render(request, 'activities/student_course_notebook_page_edit.html', edit_context)
 
 
 @login_required
