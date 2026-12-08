@@ -1,6 +1,7 @@
 import logging
 import re
 from urllib.parse import urlencode
+from uuid import uuid4
 
 from django.conf import settings
 from django.contrib.auth import logout
@@ -10,6 +11,16 @@ from django.utils.cache import patch_cache_control
 
 
 logger = logging.getLogger(__name__)
+
+
+class RequestIdMiddleware:
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        response = self.get_response(request)
+        response['X-Request-ID'] = uuid4().hex
+        return response
 
 
 class AndroidStudentMinimumVersionMiddleware:

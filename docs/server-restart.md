@@ -22,6 +22,9 @@ requirements 설치, Django check, migrate가 실패하면 기존 서버 종료 
 
 신규 Gunicorn은 worker 2개, timeout 200초를 사용한다.
 PID 파일은 gunicorn.pid, 로그는 gunicorn-runtime.log다. 로그는 덮어쓰지 않는다.
+접근 로그의 `duration_ms`는 Gunicorn에서 요청을 처리한 시간(밀리초)이다.
+응답의 `X-Request-ID`와 로그의 `request_id`로 같은 요청을 찾을 수 있다.
+프록시 대기 시간과 태블릿 화면 표시 시간은 이 값에 포함되지 않는다.
 로컬 HTTP 응답까지 확인한 뒤 성공을 출력하며 무한 tail 없이 종료한다.
 robots.txt 404는 이 시작 확인 요청에서 정상 결과다.
 외부 도메인/프록시 연결과 MP4 다운로드는 브라우저로 별도 확인한다.

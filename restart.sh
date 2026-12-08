@@ -90,6 +90,7 @@ echo '3. FFmpeg 설정을 포함하여 서버 시작'
 nohup "$python_bin" -m gunicorn config.wsgi:application \
     --bind 0.0.0.0:8080 --workers 2 --timeout 200 \
     --pid "$project_dir/gunicorn.pid" --access-logfile - --error-logfile - \
+    --access-logformat '%(h)s %(l)s %(u)s %(t)s "%(r)s" %(s)s %(b)s "%(f)s" "%(a)s" duration_ms=%(M)s request_id=%({x-request-id}o)s' \
     >> "$project_dir/gunicorn-runtime.log" 2>&1 9>&- < /dev/null &
 new_pid=$!
 ready=false
