@@ -44,6 +44,11 @@
 @media(max-width:560px){.inspection-results-visible .inspection-pair{grid-template-columns:1fr}}
 .period-page .period-ocr-badge{color:#674078;font-weight:800}
 .period-dialog-with-ocr .period-dialog-stage{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+#periodPreviewText{white-space:pre-wrap;overflow-wrap:anywhere}
+@media(min-width:561px){
+  .period-dialog-with-ocr #periodPreviewOcr{display:flex;flex-direction:column;min-height:0;contain:size}
+  #periodPreviewText{flex:1;min-height:0;max-height:none}
+}
 @media(max-width:560px){.period-dialog-with-ocr .period-dialog-stage{grid-template-columns:1fr}}
 .period-preview-ocr-status{display:inline-block;margin-top:6px;padding:3px 8px;border-radius:8px;background:#f0e5f4;color:#674078;font-size:.8rem}
 .period-hover-preview{position:fixed;z-index:1080;pointer-events:none;margin:0;padding:6px;border:1px solid #d9c9df;border-radius:12px;background:#fff;box-shadow:0 12px 38px #22172955;box-sizing:border-box}
