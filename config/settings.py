@@ -257,5 +257,10 @@ LOGGING = {
             'level': 'INFO',
             'propagate': False,
         },
+        'activities.course_notebook_exemplar': {
+            'handlers': ['console'],
+            'level': 'INFO',
+            'propagate': False,
+        },
     },
 }

@@ -1043,6 +1043,49 @@ class CourseNotebookPeriodReviewTests(TestCase):
             }).status_code, 404)
         self.assertFalse(self.client.get(search_url + '&class_no=9').context['inspection_available'])
 
+    @patch('activities.course_notebook_exemplar.requests.post')
+    @patch('activities.views.course_notebook_views._config_value', return_value='test-key')
+    def test_exemplar_uses_only_scoped_transcriptions_and_logs_cost(self, config, gemini):
+        page = CourseNotebookPage.objects.get(notebook=self.notebooks[0])
+        other_page = CourseNotebookPage.objects.get(notebook=self.notebooks[1])
+        other_page.ocr_corrected_text = '다른 과목 필기'
+        other_page.save(update_fields=['ocr_corrected_text'])
+        url = reverse('course_notebook_period_review')
+        url += '?start_date=2026-11-05&end_date=2026-11-05&searched=1'
+        scoped_url = url + f'&notebook={page.notebook_id}'
+        self.assertEqual(self.client.post(url, {'mode': 'exemplar'}).status_code, 400)
+        self.assertEqual(self.client.post(scoped_url, {'mode': 'exemplar'}).status_code, 409)
+        gemini.assert_not_called()
+
+        page.ocr_corrected_text = '수업 필기'
+        page.save(update_fields=['ocr_corrected_text'])
+        gemini.return_value.json.return_value = {
+            'candidates': [{
+                'finishReason': 'STOP',
+                'content': {'parts': [{'text': '모범 수업노트'}]},
+            }],
+            'usageMetadata': {'promptTokenCount': 2000, 'totalTokenCount': 2600},
+        }
+        with self.assertLogs('activities.course_notebook_exemplar', level='INFO') as logs:
+            response = self.client.post(scoped_url, {'mode': 'exemplar', 'prompt': '브라우저에서 변경한 지시'})
+        self.assertEqual(response.json(), {'text': '모범 수업노트', 'revision': 1, 'saved': False})
+        self.assertTrue(self.client.post(scoped_url, {'mode': 'period'}).json()['has_exemplar'])
+        edited = {'mode': 'save_exemplar', 'text': '검수한 모범 노트', 'revision': 1}
+        response = self.client.post(scoped_url, edited)
+        self.assertEqual(response.json(), {'text': '검수한 모범 노트', 'revision': 2, 'saved': True})
+        self.assertEqual(self.client.post(scoped_url, edited).status_code, 409)
+        self.assertEqual(self.client.post(scoped_url, {'mode': 'exemplar'}).json(), response.json())
+        self.assertFalse(self.client.post(scoped_url + '&grade=2', {'mode': 'period'}).json()['has_exemplar'])
+        gemini.assert_called_once()
+        self.assertIn('estimated_usd=0.00210000', logs.output[0])
+        config.assert_called_once_with('GOOGLE_API_KEY')
+        body = gemini.call_args.kwargs['json']
+        self.assertIn('표준 모범 수업노트', body['systemInstruction']['parts'][0]['text'])
+        self.assertIn('수업 필기', body['contents'][0]['parts'][0]['text'])
+        self.assertNotIn('다른 과목 필기', str(body))
+        self.assertNotIn('브라우저에서 변경한 지시', str(body))
+        self.assertNotIn(self.student.name, str(body))
+
     def test_inspection_scopes_pages_and_reuses_saved_text(self):
         url = reverse('course_notebook_period_review')
         page = CourseNotebookPage.objects.get(notebook=self.notebooks[0])

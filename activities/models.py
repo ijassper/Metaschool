@@ -1100,6 +1100,27 @@ class CourseNotebookMaterial(models.Model):
         return f'{self.notebook.title} · {self.original_name}'
 
 
+class CourseNotebookExemplar(models.Model):
+    """A teacher's model lesson note for one date, subject and audience filter."""
+
+    teacher = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    note_date = models.DateField()
+    subject = models.CharField(max_length=100)
+    audience_key = models.CharField(max_length=64)
+    text = models.TextField(blank=True)
+    revision = models.PositiveIntegerField(default=0)
+    generation_started_at = models.DateTimeField(null=True, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['teacher', 'note_date', 'subject', 'audience_key'],
+                name='unique_course_notebook_exemplar_scope',
+            ),
+        ]
+
+
 class CourseNotebookPage(models.Model):
     """학생이 촬영해 올린 교과 수업 노트 한 페이지."""
 
