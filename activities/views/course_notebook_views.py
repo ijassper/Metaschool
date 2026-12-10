@@ -324,6 +324,10 @@ def _period_notebook_inspection(request, today):
     pages = pages.annotate(
         effective_note_date=Coalesce('note_date', TruncDate('created_at')),
     ).filter(effective_note_date=note_date)
+    return _inspect_period_pages(request, pages)
+
+
+def _inspect_period_pages(request, pages):
     page_id = request.POST.get('page_id')
     if not page_id:
         ordered_pages = pages.select_related('student', 'notebook').order_by(
@@ -379,7 +383,7 @@ def _period_notebook_inspection(request, today):
 def course_notebook_period_review(request):
     """Review every target student's notebooks for a selected note-date range."""
     today = timezone.localdate()
-    if request.method == 'POST':
+    if request.method == 'POST' and request.POST.get('mode') != 'period':
         return _period_notebook_inspection(request, today)
     start_value = request.GET.get('start_date', today.isoformat()).strip()
     end_value = request.GET.get('end_date', today.isoformat()).strip()
@@ -418,6 +422,22 @@ def course_notebook_period_review(request):
             match |= Q(number=int(token))
         students = students.filter(match)
 
+    visible_notebooks = [notebook for notebook in notebooks
+                         if not selected_subject or notebook.subject == selected_subject]
+    searched = request.GET.get('searched') == '1' and 'start_date' in request.GET and 'end_date' in request.GET
+    review_pages = CourseNotebookPage.objects.filter(
+        notebook__teacher=request.user,
+        notebook__target_students__id=F('student_id'),
+        student_id__in=students.order_by().values('id'),
+        notebook_id__in=[notebook.id for notebook in visible_notebooks],
+    ).annotate(effective_note_date=Coalesce('note_date', TruncDate('created_at'))).filter(
+        effective_note_date__range=(start_date, end_date),
+    )
+    if request.method == 'POST':
+        if date_error or not searched:
+            return JsonResponse({'message': date_error or '조회 후 노트 검사를 시작해 주세요.'}, status=400)
+        return _inspect_period_pages(request, review_pages)
+
     class_keys = list(students.order_by('grade', 'class_no').values_list(
         'grade', 'class_no',
     ).distinct())
@@ -428,8 +448,6 @@ def course_notebook_period_review(request):
     ).order_by('number', 'name', 'id')) if selected_class else []
     total_students = students.count()
     student_ids = [student.id for student in page_students]
-    visible_notebooks = [notebook for notebook in notebooks
-                         if not selected_subject or notebook.subject == selected_subject]
     target_notebooks = {student_id: set() for student_id in student_ids}
     if student_ids and visible_notebooks:
         for notebook_id, student_id in CourseNotebook.objects.filter(
@@ -444,14 +462,7 @@ def course_notebook_period_review(request):
     if not date_error:
         pages_by_student_notebook = {}
         if student_ids:
-            pages = CourseNotebookPage.objects.filter(
-                notebook__teacher=request.user,
-                notebook__target_students__id=F('student_id'),
-                student_id__in=student_ids,
-                notebook_id__in=[notebook.id for notebook in visible_notebooks],
-            ).annotate(effective_note_date=Coalesce('note_date', TruncDate('created_at'))).filter(
-                effective_note_date__range=(start_date, end_date),
-            ).select_related('section').order_by(
+            pages = review_pages.filter(student_id__in=student_ids).select_related('section').order_by(
                 'effective_note_date', 'created_at', 'id',
             )
             for page in pages:
@@ -474,19 +485,24 @@ def course_notebook_period_review(request):
                        ('class_no', class_value), ('q', search_query)):
         if value:
             review_params.append((key, value))
+    if searched:
+        review_params.append(('searched', '1'))
     page_query_prefix = '?' + urlencode(review_params) + '&page='
     current_review_params = [*review_params, ('page', class_page.number)]
     return render(request, 'activities/course_notebook_period_review.html', {
         'notebooks': notebooks,
         'subjects': subjects,
         'selected_subject': selected_subject,
-        'today_value': today.isoformat(),
-        'inspection_subjects': list(CourseNotebookPage.objects.filter(
-            notebook__teacher=request.user,
-            notebook__target_students__id=F('student_id'),
-        ).annotate(effective_note_date=Coalesce('note_date', TruncDate('created_at'))).filter(
-            effective_note_date=today,
-        ).order_by('notebook__subject').values_list('notebook__subject', flat=True).distinct()),
+        'inspection_available': searched and not date_error and review_pages.exists(),
+        'inspection_steps': [
+            ('텍스트 변환', '노트 사진에서 텍스트를 추출합니다. 저장된 변환 결과는 재사용합니다.'),
+            ('수업 내용 분석', '변환된 필기에서 수업의 핵심 개념과 내용을 정리합니다.'),
+            ('모범 노트 필기 제작', '수업 내용 분석을 바탕으로 모범 필기를 작성합니다.'),
+            ('채점·평가·피드백 생성', '모범 필기를 기준으로 학생별 평가 초안을 작성합니다.'),
+            ('교사 확인 및 학생에게 전송', '교사가 점수와 피드백을 검토하고 학생에게 보냅니다.'),
+            ('학생 열람 및 평가 확정', '학생이 열람하면 해당 점수와 피드백이 확정됩니다.'),
+            ('학생 필기 수정', '학생이 변환된 텍스트에서 자신의 필기를 수정합니다.'),
+        ],
         'grades': grades,
         'classes': classes,
         'grade_value': grade_value,
@@ -956,7 +972,7 @@ def _teacher_notebook_reader_context(request):
     source = request.GET.get('from')
     if source == 'period':
         filters = [(key, request.GET[key]) for key in (
-            'start_date', 'end_date', 'notebook', 'subject', 'grade', 'class_no', 'q', 'page',
+            'start_date', 'end_date', 'notebook', 'subject', 'grade', 'class_no', 'q', 'searched', 'page',
         ) if request.GET.get(key)]
         return {
             'from_period': True,

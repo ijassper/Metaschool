@@ -17,19 +17,23 @@
 @media(max-width:1500px){.period-tiles{--columns:8}}
 @media(max-width:1150px){.period-tiles{--columns:5}}
 @media(max-width:650px){.period-tiles{--columns:2}}
-.period-filter-actions,.period-inspection form{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.period-inspection{margin-top:10px;padding:14px;background:#fff;border:1px solid #e7dceb;border-radius:12px}
-.period-inspection p{margin:8px 0 0}
-.period-inspection pre{white-space:pre-wrap;overflow-wrap:anywhere}
-.inspection-dialog{width:min(92vw,480px);border:1px solid #e0d2e6;border-radius:18px;padding:22px;color:#342c38;box-shadow:0 20px 65px #32233e40}
+.period-filter-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.period-search:disabled{background:#e8e1ea;color:#655b69;cursor:not-allowed}
+.inspection-dialog{position:fixed;inset:0 0 0 auto;margin:0;width:min(100%,760px);max-width:100%;height:100%;max-height:100%;border:0;padding:0;color:#342c38;background:#fff;box-shadow:-12px 0 50px #32233e40}
+.inspection-dialog[open]{animation:inspection-slide-in .22s ease-out}
+@keyframes inspection-slide-in{from{transform:translateX(100%)}to{transform:translateX(0)}}
+@media(prefers-reduced-motion:reduce){.inspection-dialog[open]{animation:none}}
 .inspection-dialog::backdrop{background:#26182d99}
-.inspection-dialog header,.period-inspection header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
-.inspection-dialog h2,.period-inspection h2{font-size:1.2rem;margin:0;font-weight:850}
-.inspection-dialog form{display:grid;gap:14px;margin-top:16px}
-.inspection-dialog select,.inspection-dialog input{display:block;width:100%;margin-top:5px;padding:8px;border:1px solid #ddd1e2;border-radius:8px;background:white}
+.inspection-dialog header{position:sticky;top:0;z-index:1;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:16px 20px;background:#fff;border-bottom:1px solid #e7dceb}
+.inspection-dialog h2{font-size:1.2rem;margin:0;font-weight:850}
+.inspection-dialog header button{border:1px solid #ddd1e2;border-radius:9px;background:white;color:#743987;padding:5px 12px;font-size:1.2rem}
+.inspection-body{padding:16px 20px 24px}
+.inspection-workflow{display:grid;gap:8px;padding:14px;background:#faf7fb;border:1px solid #e7dceb;border-radius:12px}
+.inspection-workflow label{font-weight:800}
+.inspection-workflow select{width:100%;padding:8px;border:1px solid #ddd1e2;border-radius:8px;background:white}
 .inspection-dialog p{margin:0;color:#684f70}
-.inspection-actions{display:flex;gap:8px;flex-wrap:wrap}
-.inspection-dialog button:not(.period-search),.inspection-actions button:not(.period-search){border:1px solid #ddd1e2;border-radius:9px;background:white;color:#743987;padding:7px 12px}
+.inspection-body > p{margin:10px 0}
+.inspection-workflow button{justify-self:start}
 .inspection-group{margin-top:14px;padding:10px;background:#f4edf6;border-radius:12px}
 .inspection-group h3{font-size:1rem;margin:0 0 8px}
 .inspection-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(115px,1fr));gap:8px}
@@ -40,7 +44,7 @@
 .inspection-results-visible .inspection-pair{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:10px;margin-top:6px}
 .inspection-text{min-width:0;padding:10px;border:1px solid #e7daeb;border-radius:8px;background:#faf7fb}
 .inspection-text h4{font-size:.86rem;margin:0 0 6px;font-weight:800}
-.inspection-text pre{max-height:min(65vh,420px);overflow:auto;margin:0;font:inherit;font-size:.9rem}
+.inspection-text pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:min(65vh,420px);overflow:auto;margin:0;font:inherit;font-size:.9rem}
 @media(max-width:560px){.inspection-results-visible .inspection-pair{grid-template-columns:1fr}}
 .period-page .period-ocr-badge{color:#674078;font-weight:800}
 .period-dialog-with-ocr .period-dialog-stage{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
@@ -56,7 +60,8 @@
 </style>
 <main class="period-shell">
   <header class="period-header"><div><a class="period-back" href="{% url 'course_notebook_list' %}">← 교과 수업 노트 목록</a><h1>날짜별 노트 열람</h1><p>선택한 날짜에 학생별로 제출된 모든 교과 수업 노트를 확인합니다.</p></div></header>
-  <form class="period-filter" method="get">
+  <form class="period-filter" id="periodFilters" method="get">
+    <input type="hidden" name="searched" value="1">
     <div><label for="periodStart">조회 시작일</label><input id="periodStart" type="date" name="start_date" value="{{ start_value }}" required></div>
     <div><label for="periodEnd">조회 종료일</label><input id="periodEnd" type="date" name="end_date" value="{{ end_value }}" required></div>
     <div class="wide"><label for="periodNotebook">교과 수업 노트</label><select id="periodNotebook" name="subject"><option value="">전체 과목</option>{% for subject in subjects %}<option value="{{ subject }}"{% if selected_subject == subject %} selected{% endif %}>{{ subject }}</option>{% endfor %}</select></div>
@@ -65,51 +70,33 @@
     <div class="wide"><label for="periodStudent">학생 검색</label><input id="periodStudent" name="q" value="{{ search_query }}" placeholder="이름 또는 번호"></div>
     <div class="period-filter-actions">
       <button class="period-search" type="submit">조회</button>
-      <button class="period-search" id="openNotebookInspection" type="button" aria-haspopup="dialog" aria-controls="notebookInspection">노트 검사</button>
+      <button class="period-search" id="openNotebookInspection" type="button" aria-haspopup="dialog" aria-controls="notebookInspection"{% if not inspection_available %} disabled{% endif %}>노트 검사</button>
     </div>
   </form>
   <dialog id="notebookInspection" class="inspection-dialog" aria-labelledby="inspectionTitle">
     <header><h2 id="inspectionTitle">노트 검사</h2><button type="button" id="closeNotebookInspection" aria-label="닫기">×</button></header>
-    <form id="notebookInspectionForm">
-      {% csrf_token %}
-      <label>검사 방식
-        <select name="mode">
-          <option value="student">학생별 노트 검사</option>
-          <option value="subject">과목별 노트 검사</option>
-          <option value="date">날짜별 노트 검사</option>
+    <div class="inspection-body">
+      <section class="inspection-workflow" aria-label="노트 검사 작업">
+        {% csrf_token %}
+        <label for="inspectionStep">작업 선택</label>
+        <select id="inspectionStep" aria-describedby="inspectionStepDescription inspectionStepAvailability" disabled>
+          {% for title, description in inspection_steps %}
+          <option value="{{ forloop.counter }}" data-description="{{ description }}">{{ forloop.counter }}단계. {{ title }}</option>
+          {% endfor %}
         </select>
-      </label>
-      <label id="inspectionSubject" hidden>오늘 제출된 과목
-        <select name="subject"><option value="">과목 선택</option>
-          {% for subject in inspection_subjects %}<option value="{{ subject }}">{{ subject }}</option>{% endfor %}
-        </select>
-      </label>
-      <label id="inspectionDate" hidden>노트 날짜
-        <input type="date" name="date" value="{{ today_value }}" max="{{ today_value }}">
-      </label>
-      <p id="inspectionSelection" role="status"></p>
-      <div class="inspection-actions">
-        <button type="button" id="pickInspectionStudents">목록에서 학생 선택</button>
-        <button type="submit" class="period-search">대상 보기</button>
-      </div>
-    </form>
+        <p id="inspectionStepDescription"></p>
+        <p id="inspectionStepAvailability"></p>
+        <button type="button" class="period-search" id="runNotebookInspection" disabled>텍스트 변환 시작</button>
+      </section>
+      <p id="inspectionStatus" role="status"></p>
+      <div id="inspectionResults"></div>
+    </div>
   </dialog>
-  <section id="inspectionPreview" class="period-inspection" hidden aria-labelledby="inspectionPreviewTitle">
-    <header><h2 id="inspectionPreviewTitle">검사 대상</h2>
-      <div class="inspection-actions">
-        <button type="button" id="resetNotebookInspection">전체 목록으로</button>
-        <button type="button" class="period-search" id="runNotebookInspection" hidden>텍스트 변환 시작</button>
-      </div>
-    </header>
-    <p id="inspectionCriteria"></p>
-    <p id="inspectionStatus" role="status"></p>
-    <div id="inspectionResults"></div>
-  </section>
   <div id="periodOverview">
   {% if date_error %}<p class="period-error" role="alert">{{ date_error }}</p>{% else %}<p class="period-summary">노트 날짜 {{ start_value }} ~ {{ end_value }} · 대상 학생 {{ total_students }}명{% if selected_class %} · 현재 {{ selected_class.0 }}학년 {{ selected_class.1 }}반 {{ student_groups|length }}명{% endif %} · 제출 사진 {{ page_count }}장</p>{% endif %}
   {% if not date_error %}<div class="period-board">
     {% for group in student_groups %}
-    <section class="period-student"><h2><label><input type="checkbox" class="period-student-select" value="{{ group.student.id }}" aria-label="{{ group.student.name }} 학생 선택"> {{ group.student.grade }}학년 {{ group.student.class_no }}반 {{ group.student.number }}번 {{ group.student.name }}</label> <small>{{ group.page_count }}장</small></h2>
+    <section class="period-student"><h2><span>{{ group.student.grade }}학년 {{ group.student.class_no }}반 {{ group.student.number }}번 {{ group.student.name }}</span> <small>{{ group.page_count }}장</small></h2>
       <div class="period-tiles">{% for item in group.notebooks %}<div class="period-tile" style="--pages:{{ item.pages|length }}">
         <div class="period-tile-head"><a href="{% url 'course_notebook_submission_status' item.notebook.id %}" title="{{ item.notebook.title }} 제출현황">{{ item.notebook.subject }}</a><small>{{ item.pages|length }}장</small></div>
         {% if item.pages %}<div class="period-tile-pages">{% for page in item.pages %}<button class="period-page" type="button" data-period-page data-ocr-status="{% if page.ocr_corrected_text or page.ocr_raw_text %}변환 완료{% elif page.ocr_status == 'FAILED' %}변환 실패{% elif page.ocr_status == 'PROCESSING' %}변환 중{% else %}저장된 변환 결과 없음{% endif %}" data-ocr-text="{{ page.ocr_corrected_text|default:page.ocr_raw_text }}" data-image="{% if page.processed_image %}{{ page.processed_image.url }}{% else %}{{ page.image.url }}{% endif %}" data-title="{{ page.memo|default:'제목 없는 노트' }}" data-meta="{{ group.student.grade }}학년 {{ group.student.class_no }}반 {{ group.student.number }}번 {{ group.student.name }} · {{ item.notebook.subject }} · {{ page.effective_note_date|date:'Y.m.d' }}" data-detail="{% url 'course_notebook_teacher_page' item.notebook.id group.student.id page.id %}{{ period_detail_query }}" aria-label="{{ group.student.name }} 학생 {{ item.notebook.title }} 사진 열람"><img src="{% if page.processed_image %}{{ page.processed_image.url }}{% else %}{{ page.image.url }}{% endif %}" alt="" loading="lazy"><span class="period-ocr-badge">{% if page.ocr_corrected_text or page.ocr_raw_text %}변환 완료{% elif page.ocr_status == 'FAILED' %}변환 실패{% elif page.ocr_status == 'PROCESSING' %}변환 중{% else %}미변환{% endif %}</span><strong>{{ page.memo|default:'제목 없는 노트' }}</strong><span>{{ page.effective_note_date|date:'m.d' }} · {{ page.section.title|default:'미분류' }}</span></button>{% endfor %}</div>
@@ -139,62 +126,74 @@ document.getElementById('periodPreviewDetail').href=card.dataset.detail;document
 (() => {
   const toggle = document.getElementById('openNotebookInspection');
   const panel = document.getElementById('notebookInspection');
-  const form = document.getElementById('notebookInspectionForm');
+  const filters = document.getElementById('periodFilters');
+  const step = document.getElementById('inspectionStep');
   const start = document.getElementById('runNotebookInspection');
   const status = document.getElementById('inspectionStatus');
   const results = document.getElementById('inspectionResults');
-  const students = [...document.querySelectorAll('.period-student-select')];
-  const preview = document.getElementById('inspectionPreview');
-  const overview = document.getElementById('periodOverview');
-  const selection = document.getElementById('inspectionSelection');
-  const back = document.getElementById('resetNotebookInspection');
-  const pick = document.getElementById('pickInspectionStudents');
+  const initialFilters = new URLSearchParams(new FormData(filters)).toString();
+  const inspectionAvailable = !toggle.disabled;
   const cards = new Map();
-  let plan;
+  let pages = [];
+  let loading = false;
+  let converting = false;
 
-  const request = async (data, id) => {
+  async function request(pageId) {
     const body = new FormData();
-    for (const [key, value] of data) body.append(key, value);
-    if (id) body.set('page_id', id);
-    const response = await fetch(window.location.href, {method: 'POST', body});
+    body.set('csrfmiddlewaretoken', panel.querySelector('[name=csrfmiddlewaretoken]').value);
+    body.set('mode', 'period');
+    if (pageId) body.set('page_id', pageId);
+    const response = await fetch(window.location.href, {
+      method: 'POST',
+      headers: {'Accept': 'application/json'},
+      body,
+    });
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(payload.message || '요청을 처리하지 못했습니다.');
     return payload;
-  };
-
-  function resetPlan() {
-    plan = null;
-    start.hidden = true;
-    const mode = form.elements.mode.value;
-    document.getElementById('inspectionSubject').hidden = mode !== 'subject';
-    document.getElementById('inspectionDate').hidden = mode !== 'date';
-    pick.hidden = mode !== 'student';
-    const count = students.filter(box => box.checked).length;
-    selection.textContent = mode === 'student'
-      ? (count ? `선택 학생 ${count}명 · 오늘 제출분` : '목록에서 오늘 제출분을 검사할 학생을 선택해 주세요.')
-      : '';
   }
 
-  function setBusy(busy) {
-    for (const control of [...form.elements, ...students, toggle, start, back]) control.disabled = busy;
+  function updateStep() {
+    const isConversion = step.value === '1';
+    step.disabled = !pages.length || converting;
+    start.hidden = !isConversion;
+    start.disabled = !pages.length || converting;
+    document.getElementById('inspectionStepDescription').textContent = step.selectedOptions[0].dataset.description;
+    document.getElementById('inspectionStepAvailability').textContent = isConversion
+      ? '새 변환에는 Google Cloud Vision을 사용합니다. 무료 사용량을 넘으면 비용이 발생할 수 있습니다.'
+      : '이 단계는 준비 중입니다.';
   }
 
-  function showOverview() {
-    preview.hidden = true;
-    overview.hidden = false;
+  function updateFilters() {
+    toggle.disabled = !inspectionAvailable
+      || new URLSearchParams(new FormData(filters)).toString() !== initialFilters;
   }
 
-  toggle.addEventListener('click', () => panel.showModal());
+  filters.addEventListener('input', updateFilters);
+  filters.addEventListener('change', updateFilters);
+  window.addEventListener('pageshow', updateFilters);
+  toggle.addEventListener('click', async () => {
+    panel.showModal();
+    if (loading || pages.length) return;
+    loading = true;
+    status.textContent = '조회한 노트를 불러오는 중…';
+    try {
+      const payload = await request();
+      pages = payload.pages;
+      renderTargets(pages);
+      status.textContent = pages.length ? `조회한 노트 ${pages.length}장` : '조회 조건에 제출된 노트가 없습니다.';
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      loading = false;
+      updateStep();
+    }
+  });
   document.getElementById('closeNotebookInspection').addEventListener('click', () => panel.close());
-  pick.addEventListener('click', () => {
-    showOverview();
-    panel.close();
-    students[0]?.focus();
+  panel.addEventListener('click', event => {
+    if (event.target === panel) panel.close();
   });
-  back.addEventListener('click', () => {
-    showOverview();
-    toggle.focus();
-  });
+  step.addEventListener('change', updateStep);
 
   function renderTargets(pages) {
     const groups = new Map();
@@ -242,40 +241,11 @@ document.getElementById('periodPreviewDetail').href=card.dataset.detail;document
     }
   }
 
-  form.addEventListener('change', resetPlan);
-  students.forEach(box => box.addEventListener('change', resetPlan));
-  form.addEventListener('submit', async event => {
-    event.preventDefault();
-    resetPlan();
-    const data = new FormData(form);
-    for (const box of students.filter(box => box.checked)) data.append('students', box.value);
-    setBusy(true);
-    try {
-      const {pages} = await request(data);
-      plan = {pages, data};
-      renderTargets(pages);
-      const mode = data.get('mode');
-      const criteria = mode === 'student' ? `오늘 · 선택 학생 ${data.getAll('students').length}명`
-        : mode === 'subject' ? `오늘 · ${data.get('subject')}` : data.get('date');
-      document.getElementById('inspectionCriteria').textContent = `${criteria} · 노트 ${pages.length}장`;
-      preview.hidden = false;
-      overview.hidden = true;
-      panel.close();
-      back.focus();
-      start.hidden = !pages.length;
-      status.textContent = pages.length ? '새 변환에는 Google Cloud Vision을 사용합니다. 무료 사용량을 넘으면 비용이 발생할 수 있습니다.' : '선택한 조건에 제출된 노트가 없습니다.';
-    } catch (error) {
-      selection.textContent = error.message;
-    } finally {
-      setBusy(false);
-    }
-  });
   start.addEventListener('click', async () => {
-    if (!plan) return;
-    const {pages, data} = plan;
-    start.hidden = true;
+    if (converting || !pages.length || step.value !== '1') return;
+    converting = true;
+    updateStep();
     results.classList.add('inspection-results-visible');
-    setBusy(true);
     let failures = 0;
     try {
       for (const [index, page] of pages.entries()) {
@@ -287,9 +257,11 @@ document.getElementById('periodPreviewDetail').href=card.dataset.detail;document
         title.textContent = '변환된 텍스트';
         content.textContent = '변환 중…';
         result.append(title, content);
-        cards.get(page.id).append(result);
+        const pair = cards.get(page.id);
+        pair.querySelector('.inspection-text')?.remove();
+        pair.append(result);
         try {
-          const {text} = await request(data, page.id);
+          const {text} = await request(page.id);
           content.textContent = text;
         } catch (error) {
           failures += 1;
@@ -299,10 +271,11 @@ document.getElementById('periodPreviewDetail').href=card.dataset.detail;document
       }
       status.textContent = `완료 ${pages.length - failures}장 · 실패 ${failures}장`;
     } finally {
-      setBusy(false);
+      converting = false;
+      updateStep();
     }
   });
-  resetPlan();
+  updateStep();
 })();
 </script>
 <figure id="periodHoverPreview" class="period-hover-preview" hidden aria-hidden="true"><img alt=""></figure>

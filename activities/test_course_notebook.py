@@ -1008,6 +1008,40 @@ class CourseNotebookPeriodReviewTests(TestCase):
         self.assertEqual(second.context['student_groups'][0]['student'], other_class_student)
         self.assertContains(second, '이전 반')
 
+    def test_period_inspection_requires_search_and_includes_all_matching_classes(self):
+        other_class = Student.objects.create(
+            teacher=self.teacher, grade=2, class_no=7, number=1, name='다른반학생',
+        )
+        notebook = self.notebooks[0]
+        notebook.target_students.add(other_class)
+        other_page = CourseNotebookPage.objects.create(
+            notebook=notebook, student=other_class, image='course_notebooks/other.jpg',
+            note_date=date(2026, 11, 5), ocr_corrected_text='저장된 텍스트',
+        )
+        first_page = CourseNotebookPage.objects.get(notebook=notebook, student=self.student)
+        private_page = CourseNotebookPage.objects.get(notebook=self.notebooks[2])
+        url = reverse('course_notebook_period_review')
+        filters = {'start_date': '2026-11-01', 'end_date': '2026-11-08', 'subject': notebook.subject}
+        self.assertFalse(self.client.get(url, filters).context['inspection_available'])
+        self.assertEqual(self.client.post(url, {'mode': 'period'}).status_code, 400)
+
+        search_url = f'{url}?start_date=2026-11-01&end_date=2026-11-08&notebook={notebook.id}&searched=1'
+        response = self.client.get(search_url)
+        self.assertTrue(response.context['inspection_available'])
+        self.assertEqual(response.context['page_count'], 1)
+        self.assertContains(response, 'searched=1')
+        self.assertContains(response, '7단계. 학생 필기 수정')
+        plan = self.client.post(search_url, {'mode': 'period'}).json()
+        self.assertEqual([page['id'] for page in plan['pages']], [first_page.id, other_page.id])
+        self.assertEqual(self.client.post(search_url, {
+            'mode': 'period', 'page_id': other_page.id,
+        }).json()['text'], '저장된 텍스트')
+        for excluded_page in (private_page, CourseNotebookPage.objects.get(notebook=self.notebooks[1])):
+            self.assertEqual(self.client.post(search_url, {
+                'mode': 'period', 'page_id': excluded_page.id,
+            }).status_code, 404)
+        self.assertFalse(self.client.get(search_url + '&class_no=9').context['inspection_available'])
+
     def test_inspection_scopes_pages_and_reuses_saved_text(self):
         url = reverse('course_notebook_period_review')
         page = CourseNotebookPage.objects.get(notebook=self.notebooks[0])
