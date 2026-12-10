@@ -327,6 +327,15 @@ def _period_notebook_inspection(request, today):
     return _inspect_period_pages(request, pages)
 
 
+def _saved_inspection_text(page):
+    return page.ocr_corrected_text or (
+        page.ocr_raw_text if page.ocr_status in {
+            CourseNotebookPage.OcrStatus.COMPLETED, CourseNotebookPage.OcrStatus.NEEDS_REVIEW,
+            CourseNotebookPage.OcrStatus.REVIEWED,
+        } else ''
+    )
+
+
 def _inspect_period_pages(request, pages):
     page_id = request.POST.get('page_id')
     if not page_id:
@@ -340,6 +349,7 @@ def _inspect_period_pages(request, pages):
                            f'{page.student.number}번 {page.student.name}',
                 'subject': page.notebook.subject,
                 'image': (page.processed_image or page.image).url if page.processed_image or page.image else '',
+                'text': _saved_inspection_text(page),
             }
             for page in ordered_pages
         ]})
@@ -347,12 +357,7 @@ def _inspect_period_pages(request, pages):
         return JsonResponse({'message': '노트 번호가 올바르지 않습니다.'}, status=400)
     with transaction.atomic():
         page = get_object_or_404(pages.select_for_update(), pk=page_id)
-        existing_text = page.ocr_corrected_text or (
-            page.ocr_raw_text if page.ocr_status in {
-                CourseNotebookPage.OcrStatus.COMPLETED, CourseNotebookPage.OcrStatus.NEEDS_REVIEW,
-                CourseNotebookPage.OcrStatus.REVIEWED,
-            } else ''
-        )
+        existing_text = _saved_inspection_text(page)
         if existing_text:
             return JsonResponse({'text': existing_text})
         if not _config_value('GOOGLE_VISION_API_KEY'):

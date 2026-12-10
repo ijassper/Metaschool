@@ -209,12 +209,14 @@ document.getElementById('periodPreviewDetail').href=card.dataset.detail;document
     step.disabled = !pages.length || converting;
     const showConversionActions = isConversion || step.value === '3';
     start.parentElement.hidden = !showConversionActions;
-    start.disabled = !pages.length || conversionStarted || !isConversion;
-    exemplar.disabled = !conversionStarted || converting || failedPages.size > 0;
+    const allConverted = pages.length > 0 && pages.every(page => page.text?.trim());
+    start.disabled = !pages.length || allConverted || conversionStarted || !isConversion;
+    exemplar.disabled = !allConverted || converting;
     retry.hidden = converting || !failedPages.size;
     document.getElementById('inspectionStepDescription').textContent = step.selectedOptions[0].dataset.description;
-    document.getElementById('inspectionStepAvailability').textContent = isConversion
-      ? '새 변환에는 Google Cloud Vision을 사용합니다. 무료 사용량을 넘으면 비용이 발생할 수 있습니다.'
+    document.getElementById('inspectionStepAvailability').textContent = allConverted && showConversionActions
+      ? '모든 노트의 변환 텍스트를 불러왔습니다.'
+      : isConversion ? '새 변환에는 Google Cloud Vision을 사용합니다. 무료 사용량을 넘으면 비용이 발생할 수 있습니다.'
       : step.value === '3' ? '전체 노트의 텍스트 변환을 완료하면 작성 조건을 확인할 수 있습니다.'
         : '이 단계는 준비 중입니다.';
   }
@@ -236,7 +238,8 @@ document.getElementById('periodPreviewDetail').href=card.dataset.detail;document
       const payload = await request();
       pages = payload.pages;
       renderTargets(pages);
-      status.textContent = pages.length ? `조회한 노트 ${pages.length}장` : '조회 조건에 제출된 노트가 없습니다.';
+      const savedCount = pages.filter(page => page.text?.trim()).length;
+      status.textContent = pages.length ? `조회한 노트 ${pages.length}장 · 변환 완료 ${savedCount}장` : '조회 조건에 제출된 노트가 없습니다.';
     } catch (error) {
       status.textContent = error.message;
     } finally {
@@ -276,7 +279,7 @@ document.getElementById('periodPreviewDetail').href=card.dataset.detail;document
     const groups = new Map();
     cards.clear();
     results.replaceChildren();
-    results.classList.remove('inspection-results-visible');
+    results.classList.toggle('inspection-results-visible', pages.some(page => page.text?.trim()));
     for (const page of pages) {
       if (!groups.has(page.student)) {
         const group = document.createElement('section');
@@ -315,7 +318,21 @@ document.getElementById('periodPreviewDetail').href=card.dataset.detail;document
       card.append(pair);
       groups.get(page.student).append(card);
       cards.set(page.id, pair);
+      if (page.text?.trim()) showConversionText(pair, page.text);
     }
+  }
+
+  function showConversionText(pair, text) {
+    const result = document.createElement('section');
+    result.className = 'inspection-text';
+    const title = document.createElement('h4');
+    const content = document.createElement('pre');
+    title.textContent = '변환된 텍스트';
+    content.textContent = text;
+    result.append(title, content);
+    pair.querySelector('.inspection-text')?.remove();
+    pair.append(result);
+    return {title, content};
   }
 
   async function convertPages(targets) {
@@ -327,19 +344,11 @@ document.getElementById('periodPreviewDetail').href=card.dataset.detail;document
     try {
       for (const [index, page] of targets.entries()) {
         status.textContent = `${index + 1} / ${targets.length}장 처리 중`;
-        const result = document.createElement('section');
-        result.className = 'inspection-text';
-        const title = document.createElement('h4');
-        const content = document.createElement('pre');
-        title.textContent = '변환된 텍스트';
-        content.textContent = '변환 중…';
-        result.append(title, content);
-        const pair = cards.get(page.id);
-        pair.querySelector('.inspection-text')?.remove();
-        pair.append(result);
+        const {title, content} = showConversionText(cards.get(page.id), '변환 중…');
         try {
           const {text} = await request(page.id);
           if (!text?.trim()) throw new Error('인식된 텍스트가 없습니다.');
+          page.text = text;
           content.textContent = text;
           failedPages.delete(page.id);
         } catch (error) {
@@ -354,7 +363,7 @@ document.getElementById('periodPreviewDetail').href=card.dataset.detail;document
       updateStep();
     }
   }
-  start.addEventListener('click', () => convertPages(pages));
+  start.addEventListener('click', () => convertPages(pages.filter(page => !page.text?.trim())));
   retry.addEventListener('click', () => convertPages(pages.filter(page => failedPages.has(page.id))));
   updateStep();
 })();

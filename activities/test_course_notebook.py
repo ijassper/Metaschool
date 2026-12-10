@@ -1033,6 +1033,7 @@ class CourseNotebookPeriodReviewTests(TestCase):
         self.assertContains(response, '7단계. 학생 필기 수정')
         plan = self.client.post(search_url, {'mode': 'period'}).json()
         self.assertEqual([page['id'] for page in plan['pages']], [first_page.id, other_page.id])
+        self.assertEqual([page['text'] for page in plan['pages']], ['', '저장된 텍스트'])
         self.assertEqual(self.client.post(search_url, {
             'mode': 'period', 'page_id': other_page.id,
         }).json()['text'], '저장된 텍스트')
@@ -1083,6 +1084,9 @@ class CourseNotebookPeriodReviewTests(TestCase):
                 page.refresh_from_db()
                 self.assertEqual(page.ocr_raw_text, '변환된 노트')
                 self.assertEqual(page.ocr_provider, 'google-vision')
+                self.assertEqual(self.client.post(url, {
+                    'mode': 'student', 'students': [self.student.id],
+                }).json()['pages'][0]['text'], '변환된 노트')
                 self.assertContains(self.client.get(url), 'data-ocr-text="변환된 노트"')
                 self.assertEqual(self.client.post(url, selection).json()['text'], '변환된 노트')
                 vision.assert_called_once()
