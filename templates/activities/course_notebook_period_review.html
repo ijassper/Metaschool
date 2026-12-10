@@ -20,6 +20,24 @@
 .period-filter-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .period-search:disabled{background:#e8e1ea;color:#655b69;cursor:not-allowed}
 .inspection-dialog{position:fixed;inset:0 0 0 auto;margin:0;width:min(100%,760px);max-width:100%;height:100%;max-height:100%;border:0;padding:0;color:#342c38;background:#fff;box-shadow:-12px 0 50px #32233e40}
+.inspection-dialog.inspection-expanded{width:min(100%,1520px)}
+.inspection-layout{display:grid;height:100%;grid-template-columns:minmax(0,1fr)}
+.inspection-expanded .inspection-layout{grid-template-columns:repeat(2,minmax(0,1fr))}
+.inspection-pane{min-width:0;overflow:auto;background:#fff}
+.exemplar-pane{border-right:1px solid #e7dceb}
+.exemplar-pane:not([hidden]){animation:inspection-slide-in .22s ease-out}
+.inspection-actions:not([hidden]){display:flex;gap:8px;flex-wrap:wrap}
+.inspection-actions .period-search{grid-column:auto}
+.exemplar-form{display:grid;gap:12px}
+.exemplar-form textarea{width:100%;min-height:14em;padding:12px;border:1px solid #ddd1e2;border-radius:8px;resize:vertical;color:inherit}
+.exemplar-form textarea[readonly]{background:#faf7fb}
+.exemplar-result{margin-top:18px;padding:14px;border:1px solid #e7dceb;border-radius:12px}
+.exemplar-result h3{font-size:1rem;margin:0 0 8px}
+@media(max-width:760px){
+  .inspection-expanded .inspection-layout{grid-template-columns:minmax(0,1fr)}
+  .inspection-expanded .inspection-primary{display:none}
+}
+@media(prefers-reduced-motion:reduce){.exemplar-pane:not([hidden]){animation:none}}
 .inspection-dialog[open]{animation:inspection-slide-in .22s ease-out}
 @keyframes inspection-slide-in{from{transform:translateX(100%)}to{transform:translateX(0)}}
 @media(prefers-reduced-motion:reduce){.inspection-dialog[open]{animation:none}}
@@ -40,7 +58,7 @@
 .inspection-card{min-width:0;padding:6px;background:#fff;border:1px solid #e7daeb;border-radius:9px}
 .inspection-card img{display:block;width:100%;aspect-ratio:3/4;object-fit:contain;background:#faf7fb}
 .inspection-card a{display:block}
-.inspection-results-visible .inspection-cards{grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr))}
+.inspection-results-visible .inspection-cards{grid-template-columns:minmax(0,1fr)}
 .inspection-results-visible .inspection-pair{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:10px;margin-top:6px}
 .inspection-text{min-width:0;padding:10px;border:1px solid #e7daeb;border-radius:8px;background:#faf7fb}
 .inspection-text h4{font-size:.86rem;margin:0 0 6px;font-weight:800}
@@ -74,6 +92,25 @@
     </div>
   </form>
   <dialog id="notebookInspection" class="inspection-dialog" aria-labelledby="inspectionTitle">
+    <div class="inspection-layout">
+    <section class="inspection-pane exemplar-pane" id="exemplarPane" aria-labelledby="exemplarTitle" hidden>
+      <header><h2 id="exemplarTitle">모범 노트 제작</h2><button type="button" id="closeExemplar" aria-label="모범 노트 제작 패널 닫기">×</button></header>
+      <div class="inspection-body">
+        <div class="exemplar-form">
+          <label for="exemplarPrompt">모범 노트 작성 조건</label>
+          <textarea id="exemplarPrompt" readonly>지정된 날짜의 지정된 과목의 지정된 학생들의 모든 노트를 분석하여 그날 배운 수업 내용을 도출한다. 학생들의 필기 내용을 종합하여 그날 배운 수업 내용을 충분히 담은 모범 수업 노트를 작성한다. 많은 학생이 공통으로 작성한 주제와 내용을 가장 잘 담은 노트 1개를 채택하고, 수업 주제와 관련 없는 일부 필기는 배제한다. 학생들의 필기를 참조하여 내용을 범주화하고, 각 범주에 번호를 매긴다. 모범 수업 노트의 각 문장은 개조식으로 작성한다.</textarea>
+          <div class="inspection-actions">
+            <button type="button" class="period-search" id="editExemplarPrompt" aria-controls="exemplarPrompt">수정</button>
+            <button type="button" class="period-search" disabled>모범 노트 생성</button>
+          </div>
+        </div>
+        <section class="exemplar-result" aria-labelledby="exemplarResultTitle">
+          <h3 id="exemplarResultTitle">모범 노트 결과</h3>
+          <p>모범 노트 생성 기능이 연결되면 선정된 노트와 종합한 필기가 여기에 표시됩니다.</p>
+        </section>
+      </div>
+    </section>
+    <section class="inspection-pane inspection-primary">
     <header><h2 id="inspectionTitle">노트 검사</h2><button type="button" id="closeNotebookInspection" aria-label="닫기">×</button></header>
     <div class="inspection-body">
       <section class="inspection-workflow" aria-label="노트 검사 작업">
@@ -86,10 +123,16 @@
         </select>
         <p id="inspectionStepDescription"></p>
         <p id="inspectionStepAvailability"></p>
-        <button type="button" class="period-search" id="runNotebookInspection" disabled>텍스트 변환 시작</button>
+        <div class="inspection-actions">
+          <button type="button" class="period-search" id="runNotebookInspection" disabled>텍스트 변환 시작</button>
+          <button type="button" class="period-search" id="openExemplar" aria-controls="exemplarPane" aria-expanded="false" disabled>모범 노트 제작</button>
+          <button type="button" class="period-search" id="retryNotebookInspection" hidden>실패한 노트 다시 변환</button>
+        </div>
       </section>
       <p id="inspectionStatus" role="status"></p>
       <div id="inspectionResults"></div>
+    </div>
+    </section>
     </div>
   </dialog>
   <div id="periodOverview">
@@ -130,6 +173,12 @@ document.getElementById('periodPreviewDetail').href=card.dataset.detail;document
   const step = document.getElementById('inspectionStep');
   const start = document.getElementById('runNotebookInspection');
   const status = document.getElementById('inspectionStatus');
+  const exemplar = document.getElementById('openExemplar');
+  const exemplarPane = document.getElementById('exemplarPane');
+  const closeExemplar = document.getElementById('closeExemplar');
+  const prompt = document.getElementById('exemplarPrompt');
+  const editPrompt = document.getElementById('editExemplarPrompt');
+  const retry = document.getElementById('retryNotebookInspection');
   const results = document.getElementById('inspectionResults');
   const initialFilters = new URLSearchParams(new FormData(filters)).toString();
   const inspectionAvailable = !toggle.disabled;
@@ -137,6 +186,8 @@ document.getElementById('periodPreviewDetail').href=card.dataset.detail;document
   let pages = [];
   let loading = false;
   let converting = false;
+  let conversionStarted = false;
+  const failedPages = new Set();
 
   async function request(pageId) {
     const body = new FormData();
@@ -156,12 +207,16 @@ document.getElementById('periodPreviewDetail').href=card.dataset.detail;document
   function updateStep() {
     const isConversion = step.value === '1';
     step.disabled = !pages.length || converting;
-    start.hidden = !isConversion;
-    start.disabled = !pages.length || converting;
+    const showConversionActions = isConversion || step.value === '3';
+    start.parentElement.hidden = !showConversionActions;
+    start.disabled = !pages.length || conversionStarted || !isConversion;
+    exemplar.disabled = !conversionStarted || converting || failedPages.size > 0;
+    retry.hidden = converting || !failedPages.size;
     document.getElementById('inspectionStepDescription').textContent = step.selectedOptions[0].dataset.description;
     document.getElementById('inspectionStepAvailability').textContent = isConversion
       ? '새 변환에는 Google Cloud Vision을 사용합니다. 무료 사용량을 넘으면 비용이 발생할 수 있습니다.'
-      : '이 단계는 준비 중입니다.';
+      : step.value === '3' ? '전체 노트의 텍스트 변환을 완료하면 작성 조건을 확인할 수 있습니다.'
+        : '이 단계는 준비 중입니다.';
   }
 
   function updateFilters() {
@@ -194,6 +249,28 @@ document.getElementById('periodPreviewDetail').href=card.dataset.detail;document
     if (event.target === panel) panel.close();
   });
   step.addEventListener('change', updateStep);
+  exemplar.addEventListener('click', () => {
+    exemplarPane.hidden = false;
+    panel.classList.add('inspection-expanded');
+    exemplar.setAttribute('aria-expanded', 'true');
+    closeExemplar.focus();
+  });
+  closeExemplar.addEventListener('click', () => {
+    exemplarPane.hidden = true;
+    panel.classList.remove('inspection-expanded');
+    exemplar.setAttribute('aria-expanded', 'false');
+    exemplar.focus();
+  });
+  panel.addEventListener('cancel', event => {
+    if (exemplarPane.hidden) return;
+    event.preventDefault();
+    closeExemplar.click();
+  });
+  editPrompt.addEventListener('click', () => {
+    prompt.readOnly = !prompt.readOnly;
+    editPrompt.textContent = prompt.readOnly ? '수정' : '수정 완료';
+    if (!prompt.readOnly) prompt.focus();
+  });
 
   function renderTargets(pages) {
     const groups = new Map();
@@ -241,15 +318,15 @@ document.getElementById('periodPreviewDetail').href=card.dataset.detail;document
     }
   }
 
-  start.addEventListener('click', async () => {
-    if (converting || !pages.length || step.value !== '1') return;
+  async function convertPages(targets) {
+    if (converting || !targets.length) return;
+    conversionStarted = true;
     converting = true;
     updateStep();
     results.classList.add('inspection-results-visible');
-    let failures = 0;
     try {
-      for (const [index, page] of pages.entries()) {
-        status.textContent = `${index + 1} / ${pages.length}장 처리 중`;
+      for (const [index, page] of targets.entries()) {
+        status.textContent = `${index + 1} / ${targets.length}장 처리 중`;
         const result = document.createElement('section');
         result.className = 'inspection-text';
         const title = document.createElement('h4');
@@ -262,19 +339,23 @@ document.getElementById('periodPreviewDetail').href=card.dataset.detail;document
         pair.append(result);
         try {
           const {text} = await request(page.id);
+          if (!text?.trim()) throw new Error('인식된 텍스트가 없습니다.');
           content.textContent = text;
+          failedPages.delete(page.id);
         } catch (error) {
-          failures += 1;
+          failedPages.add(page.id);
           title.textContent += ' · 실패';
           content.textContent = error.message;
         }
       }
-      status.textContent = `완료 ${pages.length - failures}장 · 실패 ${failures}장`;
+      status.textContent = `완료 ${pages.length - failedPages.size}장 · 실패 ${failedPages.size}장`;
     } finally {
       converting = false;
       updateStep();
     }
-  });
+  }
+  start.addEventListener('click', () => convertPages(pages));
+  retry.addEventListener('click', () => convertPages(pages.filter(page => failedPages.has(page.id))));
   updateStep();
 })();
 </script>
