@@ -465,6 +465,52 @@ def _generate_period_exemplar(pages, scope):
     return _period_exemplar_response(note, saved=False)
 
 
+def _notebook_class_options(students, targets):
+    classes_by_grade = {}
+    class_pairs = students.order_by('grade', 'class_no').values_list('grade', 'class_no').distinct()
+    for grade, class_no in class_pairs:
+        classes_by_grade.setdefault(grade, []).append(class_no)
+    valid_targets = {f'{grade}_{class_no}' for grade, classes in classes_by_grade.items() for class_no in classes}
+    selected = list(dict.fromkeys(target for target in targets if target in valid_targets))
+    options = [
+        {'grade': grade, 'classes': [
+            {'number': class_no, 'value': f'{grade}_{class_no}', 'checked': f'{grade}_{class_no}' in selected}
+            for class_no in classes
+        ]}
+        for grade, classes in classes_by_grade.items()
+    ]
+    return options, selected
+
+
+def _filter_notebook_classes(students, targets):
+    selected = Q()
+    for target in targets:
+        grade, class_no = map(int, target.split('_'))
+        selected |= Q(grade=grade, class_no=class_no)
+    return students.filter(selected)
+
+
+def _period_exemplar_audience(options, targets, grade, class_no, search):
+    if not targets:
+        return grade, class_no, search
+    if len(targets) == 1:
+        grade, class_no = targets[0].split('_')
+        return grade, class_no, search
+    selected = set(targets)
+    for item in options:
+        if selected == {choice['value'] for choice in item['classes']}:
+            return str(item['grade']), '', search
+    class_numbers = {target.split('_')[1] for target in targets}
+    if len(class_numbers) == 1:
+        class_no = class_numbers.pop()
+        if selected == {
+            choice['value'] for item in options for choice in item['classes']
+            if str(choice['number']) == class_no
+        }:
+            return '', class_no, search
+    return '', '', search, sorted(targets)
+
+
 @login_required
 @teacher_required
 @require_http_methods(['GET', 'POST'])
@@ -496,12 +542,25 @@ def course_notebook_period_review(request):
     class_value = request.GET.get('class_no', '').strip()
     search_query = request.GET.get('q', '').strip()
     students = Student.objects.filter(course_notebooks__teacher=request.user).distinct()
-    grades = list(students.order_by('grade').values_list('grade', flat=True).distinct())
-    classes = list(students.order_by('class_no').values_list('class_no', flat=True).distinct())
-    if grade_value.isdigit():
-        students = students.filter(grade=int(grade_value))
-    if class_value.isdigit():
-        students = students.filter(class_no=int(class_value))
+    filter_data, selected_targets = _notebook_class_options(students, request.GET.getlist('target'))
+    if selected_targets:
+        students = _filter_notebook_classes(students, selected_targets)
+        grade_value = class_value = ''
+    else:
+        if grade_value.isdigit():
+            students = students.filter(grade=int(grade_value))
+        if class_value.isdigit():
+            students = students.filter(class_no=int(class_value))
+        if grade_value or class_value:
+            for item in filter_data:
+                for choice in item['classes']:
+                    choice['checked'] = (
+                        (not grade_value or str(item['grade']) == grade_value)
+                        and (not class_value or str(choice['number']) == class_value)
+                    )
+    displayed_targets = [
+        choice['value'] for item in filter_data for choice in item['classes'] if choice['checked']
+    ]
     if selected_subject:
         students = students.filter(course_notebooks__teacher=request.user, course_notebooks__subject=selected_subject)
     for token in search_query.split():
@@ -527,7 +586,8 @@ def course_notebook_period_review(request):
         mode = request.POST.get('mode')
         if mode == 'period' and request.POST.get('page_id'):
             return _inspect_period_pages(request, review_pages)
-        scope = _period_exemplar_scope(request, review_pages, (grade_value, class_value, search_query))
+        audience = _period_exemplar_audience(filter_data, selected_targets, grade_value, class_value, search_query)
+        scope = _period_exemplar_scope(request, review_pages, audience)
         if mode == 'period':
             has_exemplar = scope is not None and CourseNotebookExemplar.objects.filter(
                 **scope, revision__gt=0,
@@ -582,6 +642,7 @@ def course_notebook_period_review(request):
             })
 
     review_params = [('start_date', start_value), ('end_date', end_value)]
+    review_params.extend(('target', target) for target in selected_targets)
     for key, value in (('subject', selected_subject), ('grade', grade_value),
                        ('class_no', class_value), ('q', search_query)):
         if value:
@@ -604,10 +665,8 @@ def course_notebook_period_review(request):
             ('학생 열람 및 평가 확정', '학생이 열람하면 해당 점수와 피드백이 확정됩니다.'),
             ('학생 필기 수정', '학생이 변환된 텍스트에서 자신의 필기를 수정합니다.'),
         ],
-        'grades': grades,
-        'classes': classes,
-        'grade_value': grade_value,
-        'class_value': class_value,
+        'filter_data': filter_data,
+        'selected_targets': displayed_targets,
         'search_query': search_query,
         'start_value': start_value,
         'end_value': end_value,
@@ -675,23 +734,7 @@ def course_notebook_submission_status(request, notebook_id):
     )
     sections = list(notebook.sections.all())
     all_students = notebook.target_students.order_by('grade', 'class_no', 'number', 'name', 'id')
-    grade_classes = {}
-    for grade, class_no in all_students.values_list('grade', 'class_no').distinct():
-        grade_classes.setdefault(grade, set()).add(class_no)
-    valid_targets = {f'{grade}_{class_no}' for grade, classes in grade_classes.items() for class_no in classes}
-    selected_targets = list(dict.fromkeys(
-        target for target in request.GET.getlist('target') if target in valid_targets
-    ))
-    filter_data = [
-        {
-            'grade': grade,
-            'classes': [
-                {'number': class_no, 'value': f'{grade}_{class_no}', 'checked': f'{grade}_{class_no}' in selected_targets}
-                for class_no in sorted(classes)
-            ],
-        }
-        for grade, classes in sorted(grade_classes.items())
-    ]
+    filter_data, selected_targets = _notebook_class_options(all_students, request.GET.getlist('target'))
 
     grade_filter = request.GET.get('grade', '').strip()
     class_filter = request.GET.get('class_no', '').strip()
@@ -713,11 +756,7 @@ def course_notebook_submission_status(request, notebook_id):
         ),
     )
     if selected_targets:
-        selected_classes = Q()
-        for target in selected_targets:
-            grade, class_no = map(int, target.split('_'))
-            selected_classes |= Q(grade=grade, class_no=class_no)
-        students = students.filter(selected_classes)
+        students = _filter_notebook_classes(students, selected_targets)
         grade_filter = class_filter = ''
     elif grade_filter.isdigit():
         students = students.filter(grade=int(grade_filter))
@@ -1075,6 +1114,7 @@ def _teacher_notebook_reader_context(request):
         filters = [(key, request.GET[key]) for key in (
             'start_date', 'end_date', 'notebook', 'subject', 'grade', 'class_no', 'q', 'searched', 'page',
         ) if request.GET.get(key)]
+        filters.extend(('target', target) for target in request.GET.getlist('target'))
         return {
             'from_period': True,
             'period_return_url': reverse('course_notebook_period_review') + '?' + urlencode(filters),

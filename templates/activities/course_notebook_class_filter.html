@@ -1,0 +1,48 @@
+<style>
+.class-filter .dropdown-toggle{min-height:42px;text-align:left;border-color:#dfd6e3;border-radius:12px;background:#fff}
+.class-filter .dropdown-menu{width:min(250px,calc(100vw - 40px));max-height:400px;overflow-y:auto;border:0;border-radius:14px;padding:14px;box-shadow:0 12px 28px rgba(65,37,73,.16)}
+.class-filter .grade-group+.grade-group{margin-top:9px}
+.class-filter .class-options{margin:5px 0 0 11px;padding-left:10px;border-left:1px solid #eadced}
+.class-filter .class-apply{width:100%;margin-top:10px;border:0;border-radius:9px;padding:6px;background:var(--cn-gradient,var(--ingrid-gradient,linear-gradient(135deg,#8e44ad,#bf6ba0)));color:#fff;font-weight:800}
+</style>
+<div class="filter-field class-filter{% if class_filter_wide %} wide{% endif %}">
+  <label for="noteClassPicker">학급 선택</label>
+  <div class="dropdown">
+    <button id="noteClassPicker" class="form-control dropdown-toggle" type="button" data-bs-toggle="dropdown" data-bs-auto-close="outside">{% if selected_targets %}선택한 학급 {{ selected_targets|length }}개{% else %}전체 학급{% endif %}</button>
+    <div class="dropdown-menu">
+      {% for item in filter_data %}
+      <div class="grade-group">
+        <div class="form-check fw-bold text-primary">
+          <input class="form-check-input note-grade-check" type="checkbox" id="note-grade-{{ item.grade }}">
+          <label class="form-check-label" for="note-grade-{{ item.grade }}">{{ item.grade }}학년</label>
+        </div>
+        <div class="class-options">
+          {% for class in item.classes %}
+          <div class="form-check">
+            <input class="form-check-input note-class-check" type="checkbox" name="target" value="{{ class.value }}" id="note-class-{{ class.value }}"{% if class.checked %} checked{% endif %}>
+            <label class="form-check-label" for="note-class-{{ class.value }}">{{ class.number }}반</label>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+      {% endfor %}
+      <button class="class-apply" type="submit" data-class-apply>조회</button>
+    </div>
+  </div>
+</div>
+<script>
+document.getElementById('noteClassPicker').closest('.class-filter').querySelectorAll('.grade-group').forEach(group => {
+  const parent = group.querySelector('.note-grade-check');
+  const children = [...group.querySelectorAll('.note-class-check')];
+  function sync() {
+    parent.checked = children.every(child => child.checked);
+    parent.indeterminate = !parent.checked && children.some(child => child.checked);
+  }
+  parent.addEventListener('change', () => {
+    children.forEach(child => { child.checked = parent.checked; });
+    sync();
+  });
+  children.forEach(child => child.addEventListener('change', sync));
+  sync();
+});
+</script>

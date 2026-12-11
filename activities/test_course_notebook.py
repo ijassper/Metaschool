@@ -1043,6 +1043,20 @@ class CourseNotebookPeriodReviewTests(TestCase):
             }).status_code, 404)
         self.assertFalse(self.client.get(search_url + '&class_no=9').context['inspection_available'])
 
+        multi_class_url = search_url + '&target=2_6&target=2_7'
+        second_class = self.client.get(multi_class_url + '&page=2')
+        self.assertEqual(second_class.context['selected_targets'], ['2_6', '2_7'])
+        self.assertEqual(second_class.context['student_groups'][0]['student'], other_class)
+        self.assertContains(second_class, 'target=2_6&amp;target=2_7')
+        self.assertEqual(self.client.post(multi_class_url, {'mode': 'period'}).json()['pages'], plan['pages'])
+
+        single_class_url = search_url + '&target=2_7'
+        response = self.client.post(single_class_url, {'mode': 'period'})
+        self.assertEqual([page['id'] for page in response.json()['pages']], [other_page.id])
+        self.assertEqual(self.client.post(single_class_url, {
+            'mode': 'period', 'page_id': first_page.id,
+        }).status_code, 404)
+
     @patch('activities.course_notebook_exemplar.requests.post')
     @patch('activities.views.course_notebook_views._config_value', return_value='test-key')
     def test_exemplar_uses_only_scoped_transcriptions_and_logs_cost(self, config, gemini):
@@ -1066,16 +1080,19 @@ class CourseNotebookPeriodReviewTests(TestCase):
             }],
             'usageMetadata': {'promptTokenCount': 2000, 'totalTokenCount': 2600},
         }
+        scoped_url += '&grade=2&class_no=6'
         with self.assertLogs('activities.course_notebook_exemplar', level='INFO') as logs:
             response = self.client.post(scoped_url, {'mode': 'exemplar', 'prompt': '브라우저에서 변경한 지시'})
         self.assertEqual(response.json(), {'text': '모범 수업노트', 'revision': 1, 'saved': False})
         self.assertTrue(self.client.post(scoped_url, {'mode': 'period'}).json()['has_exemplar'])
+        new_filter_url = url + f'&notebook={page.notebook_id}&target=2_6'
+        self.assertTrue(self.client.post(new_filter_url, {'mode': 'period'}).json()['has_exemplar'])
         edited = {'mode': 'save_exemplar', 'text': '검수한 모범 노트', 'revision': 1}
         response = self.client.post(scoped_url, edited)
         self.assertEqual(response.json(), {'text': '검수한 모범 노트', 'revision': 2, 'saved': True})
         self.assertEqual(self.client.post(scoped_url, edited).status_code, 409)
         self.assertEqual(self.client.post(scoped_url, {'mode': 'exemplar'}).json(), response.json())
-        self.assertFalse(self.client.post(scoped_url + '&grade=2', {'mode': 'period'}).json()['has_exemplar'])
+        self.assertFalse(self.client.post(scoped_url + '&q=김학생', {'mode': 'period'}).json()['has_exemplar'])
         gemini.assert_called_once()
         self.assertIn('estimated_usd=0.00210000', logs.output[0])
         config.assert_called_once_with('GOOGLE_API_KEY')
