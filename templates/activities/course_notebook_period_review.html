@@ -55,8 +55,10 @@
 .inspection-actions:not([hidden]){display:flex;gap:8px;flex-wrap:wrap}
 .inspection-actions .period-search{grid-column:auto}
 .exemplar-form{display:grid;gap:12px}
-.exemplar-form textarea{width:100%;min-height:max(24rem,60vh);padding:12px;border:1px solid #ddd1e2;border-radius:8px;resize:vertical;color:inherit}
+.exemplar-form textarea,.exemplar-note{width:100%;min-height:max(24rem,60vh);padding:12px;border:1px solid #ddd1e2;border-radius:8px;resize:vertical;color:inherit}
 .exemplar-form[hidden]{display:none}
+.exemplar-note{max-height:max(24rem,60vh);overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;resize:none}
+.exemplar-note strong{font-weight:750}
 #exemplarStatus{margin-bottom:12px}
 @media(max-width:760px){
   .inspection-expanded .inspection-layout{grid-template-columns:minmax(0,1fr)}
@@ -121,11 +123,19 @@
       <header><h2 id="exemplarTitle">모범 노트 제작</h2><button type="button" id="closeExemplar" aria-label="모범 노트 제작 패널 닫기">×</button></header>
       <div class="inspection-body">
         <p id="exemplarStatus" role="status"></p>
+        <section class="exemplar-form" id="exemplarReader" aria-labelledby="exemplarNoteTitle" hidden>
+          <div id="exemplarNoteTitle">모범 수업노트</div>
+          <div class="exemplar-note" id="exemplarNote" tabindex="0" aria-labelledby="exemplarNoteTitle" role="region"></div>
+          <div class="inspection-actions">
+            <button type="button" class="period-search" id="editExemplar">수정</button>
+          </div>
+        </section>
         <div class="exemplar-form" id="exemplarEditor" hidden>
           <label for="exemplarText">모범 수업노트</label>
           <textarea id="exemplarText" spellcheck="false"></textarea>
           <div class="inspection-actions">
             <button type="button" class="period-search" id="saveExemplar" disabled>수정 내용 저장</button>
+            <button type="button" class="period-search" id="cancelExemplarEdit">취소</button>
           </div>
         </div>
         <button type="button" class="period-search" id="retryExemplar" hidden>다시 생성</button>
@@ -198,6 +208,10 @@ document.getElementById('periodPreviewDetail').href=card.dataset.detail;document
   const exemplarPane = document.getElementById('exemplarPane');
   const closeExemplar = document.getElementById('closeExemplar');
   const exemplarStatus = document.getElementById('exemplarStatus');
+  const exemplarReader = document.getElementById('exemplarReader');
+  const exemplarNote = document.getElementById('exemplarNote');
+  const editExemplar = document.getElementById('editExemplar');
+  const cancelExemplarEdit = document.getElementById('cancelExemplarEdit');
   const exemplarEditor = document.getElementById('exemplarEditor');
   const exemplarText = document.getElementById('exemplarText');
   const retryExemplar = document.getElementById('retryExemplar');
@@ -289,7 +303,7 @@ document.getElementById('periodPreviewDetail').href=card.dataset.detail;document
     panel.classList.add('inspection-expanded');
     exemplar.setAttribute('aria-expanded', 'true');
     closeExemplar.focus();
-    if (exemplarEditor.hidden && retryExemplar.hidden) generateExemplar();
+    if (exemplarRevision === undefined && retryExemplar.hidden) generateExemplar();
   });
   closeExemplar.addEventListener('click', () => {
     exemplarPane.hidden = true;
@@ -312,9 +326,9 @@ document.getElementById('periodPreviewDetail').href=card.dataset.detail;document
     try {
       const {text, revision, saved} = await request(null, 'exemplar');
       hasExemplar = true;
-      exemplarText.value = savedExemplarText = text;
+      savedExemplarText = text;
       exemplarRevision = revision;
-      exemplarEditor.hidden = false;
+      showExemplarReader();
       exemplarStatus.textContent = saved
         ? '저장된 모범 수업노트입니다.'
         : '생성된 모범 수업노트를 저장했습니다. 검수 후 수정 내용을 저장할 수 있습니다.';
@@ -329,8 +343,39 @@ document.getElementById('periodPreviewDetail').href=card.dataset.detail;document
 
   retryExemplar.addEventListener('click', generateExemplar);
 
+  function showExemplarReader() {
+    const body = document.createDocumentFragment();
+    let offset = 0;
+    for (const match of savedExemplarText.matchAll(/\*\*([^*\r\n]+)\*\*/g)) {
+      body.append(savedExemplarText.slice(offset, match.index));
+      const emphasis = document.createElement('strong');
+      emphasis.textContent = match[1];
+      body.append(emphasis);
+      offset = match.index + match[0].length;
+    }
+    body.append(savedExemplarText.slice(offset));
+    exemplarNote.replaceChildren(body);
+    exemplarEditor.hidden = true;
+    exemplarReader.hidden = false;
+  }
+
+  editExemplar.addEventListener('click', () => {
+    exemplarText.value = savedExemplarText;
+    exemplarReader.hidden = true;
+    exemplarEditor.hidden = false;
+    updateExemplarSave();
+    exemplarText.focus();
+  });
+
+  cancelExemplarEdit.addEventListener('click', () => {
+    showExemplarReader();
+    exemplarStatus.textContent = '저장된 모범 수업노트입니다.';
+    editExemplar.focus();
+  });
+
   function updateExemplarSave() {
     const text = exemplarText.value.trim();
+    cancelExemplarEdit.disabled = savingExemplar;
     saveExemplar.disabled = savingExemplar || !text || text === savedExemplarText;
   }
 
@@ -346,8 +391,10 @@ document.getElementById('periodPreviewDetail').href=card.dataset.detail;document
         text: exemplarText.value,
         revision: exemplarRevision,
       });
-      exemplarText.value = savedExemplarText = text;
+      savedExemplarText = text;
       exemplarRevision = revision;
+      showExemplarReader();
+      editExemplar.focus();
       exemplarStatus.textContent = '수정 내용을 저장했습니다.';
     } catch (error) {
       exemplarStatus.textContent = error.message;
