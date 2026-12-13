@@ -1103,6 +1103,43 @@ class CourseNotebookPeriodReviewTests(TestCase):
         self.assertNotIn('브라우저에서 변경한 지시', str(body))
         self.assertNotIn(self.student.name, str(body))
 
+    @patch('activities.course_notebook_exemplar.requests.post')
+    @patch('activities.views.course_notebook_views._config_value', return_value='test-key')
+    def test_grade_uses_saved_exemplar_and_only_the_selected_students_pages(self, config, gemini):
+        notebook = self.notebooks[0]
+        url = reverse('course_notebook_period_review')
+        url += f'?start_date=2026-11-05&end_date=2026-11-05&searched=1&subject={notebook.subject}'
+        student_request = {'mode': 'grade_student', 'student_id': self.student.id}
+        self.assertEqual(self.client.post(url, student_request).status_code, 409)
+
+        page = CourseNotebookPage.objects.get(notebook=notebook, student=self.student)
+        page.ocr_corrected_text = '첫째 필기'
+        page.save(update_fields=['ocr_corrected_text'])
+        CourseNotebookPage.objects.create(
+            notebook=notebook, student=self.student, image='course_notebooks/second.jpg',
+            note_date=page.note_date, ocr_corrected_text='둘째 필기',
+        )
+        with patch('activities.views.course_notebook_views.generate_course_notebook_exemplar', return_value='모범 필기'):
+            self.assertEqual(self.client.post(url, {'mode': 'exemplar'}).status_code, 200)
+        self.assertEqual(self.client.post(url, {**student_request, 'student_id': 99999}).status_code, 404)
+        self.assertEqual(self.client.post(url, {**student_request, 'revision': '2'}).status_code, 409)
+        gemini.assert_not_called()
+
+        candidate = {'finishReason': 'STOP', 'content': {'parts': [{
+            'text': '{"richness_half_points":7,"accuracy_half_points":5,"organization_half_points":6,"feedback":"잘 정리했구나."}',
+        }]}}
+        gemini.return_value.json.return_value = {'candidates': [candidate]}
+        result = self.client.post(url, student_request)
+        self.assertEqual(result.json(), {'score': 9.0, 'feedback': '잘 정리했구나.', 'revision': 1})
+        body = gemini.call_args.kwargs['json']
+        request_text = body['contents'][0]['parts'][0]['text']
+        self.assertIn('모범 필기', request_text)
+        self.assertIn('첫째 필기', request_text)
+        self.assertIn('둘째 필기', request_text)
+        self.assertNotIn(self.student.name, request_text)
+        candidate['content']['parts'][0]['text'] = candidate['content']['parts'][0]['text'].replace(':7', ':9')
+        self.assertEqual(self.client.post(url, student_request).status_code, 502)
+
     def test_inspection_scopes_pages_and_reuses_saved_text(self):
         url = reverse('course_notebook_period_review')
         page = CourseNotebookPage.objects.get(notebook=self.notebooks[0])

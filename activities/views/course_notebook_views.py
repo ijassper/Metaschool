@@ -35,7 +35,7 @@ from ..course_notebook_processing import (
 )
 from ..course_notebook_local_ocr import recognize_notebook_image
 from ..course_notebook_ai_ocr import MODELS, compare_notebook_image
-from ..course_notebook_exemplar import generate_course_notebook_exemplar
+from ..course_notebook_exemplar import generate_course_notebook_exemplar, grade_course_notebook
 from .main_views import get_accessible_student_ids, get_student_tree
 
 
@@ -347,6 +347,7 @@ def _inspect_period_pages(request, pages, has_exemplar=False):
         return JsonResponse({'pages': [
             {
                 'id': page.id,
+                'student_id': page.student_id,
                 'student': f'{page.student.grade}학년 {page.student.class_no}반 '
                            f'{page.student.number}번 {page.student.name}',
                 'subject': page.notebook.subject,
@@ -416,6 +417,40 @@ def _save_period_exemplar(request, scope):
     if not saved:
         return JsonResponse({'message': '다른 화면에서 수정된 노트입니다. 입력 내용을 복사한 뒤 다시 조회해 주세요.'}, status=409)
     return JsonResponse({'text': text, 'revision': next_revision, 'saved': True})
+
+
+def _grade_period_student(request, pages, scope):
+    exemplar = CourseNotebookExemplar.objects.filter(**scope, revision__gt=0).first()
+    if not exemplar:
+        return JsonResponse({'message': '저장된 모범 노트가 필요합니다.'}, status=409)
+    revision = request.POST.get('revision')
+    if revision and revision != str(exemplar.revision):
+        return JsonResponse({'message': '모범 노트가 수정되었습니다. 검사를 다시 시작해 주세요.'}, status=409)
+    student_id = request.POST.get('student_id', '')
+    if not re.fullmatch(r'[1-9][0-9]{0,18}', student_id):
+        return JsonResponse({'message': '검사할 학생을 확인해 주세요.'}, status=400)
+    texts = [
+        _saved_inspection_text(page).strip()
+        for page in pages.filter(student_id=student_id).order_by('created_at', 'id')
+    ]
+    if not texts:
+        return JsonResponse({'message': '조회 조건에 해당하는 학생 노트가 없습니다.'}, status=404)
+    if not all(texts):
+        return JsonResponse({'message': '이 학생의 모든 노트를 먼저 텍스트로 변환해 주세요.'}, status=409)
+    api_key = next((key.strip() for key in _config_value('GOOGLE_API_KEY').split(',') if key.strip()), '')
+    if not api_key:
+        return JsonResponse({'message': '시스템 설정 센터에 Gemini API 키를 등록해 주세요.'}, status=422)
+    lesson = {
+        '날짜': exemplar.note_date.isoformat(),
+        '과목': exemplar.subject,
+        '모범 수업노트': exemplar.text,
+        '학생 필기': texts,
+    }
+    try:
+        assessment = grade_course_notebook(lesson, api_key)
+    except (requests.RequestException, ValueError):
+        return JsonResponse({'message': '노트 평가를 생성하지 못했습니다. 잠시 후 다시 시도해 주세요.'}, status=502)
+    return JsonResponse({**assessment, 'revision': exemplar.revision})
 
 
 def _generate_period_exemplar(pages, scope):
@@ -517,7 +552,7 @@ def _period_exemplar_audience(options, targets, grade, class_no, search):
 def course_notebook_period_review(request):
     """Review every target student's notebooks for a selected note-date range."""
     today = timezone.localdate()
-    if request.method == 'POST' and request.POST.get('mode') not in {'period', 'exemplar', 'save_exemplar'}:
+    if request.method == 'POST' and request.POST.get('mode') not in {'period', 'exemplar', 'save_exemplar', 'grade_student'}:
         return _period_notebook_inspection(request, today)
     start_value = request.GET.get('start_date', today.isoformat()).strip()
     end_value = request.GET.get('end_date', today.isoformat()).strip()
@@ -595,6 +630,8 @@ def course_notebook_period_review(request):
             return _inspect_period_pages(request, review_pages, has_exemplar)
         if scope is None:
             return JsonResponse({'message': '제출 노트가 있는 날짜와 과목 한 가지씩을 조회해 주세요.'}, status=400)
+        if mode == 'grade_student':
+            return _grade_period_student(request, review_pages, scope)
         if mode == 'save_exemplar':
             return _save_period_exemplar(request, scope)
         return _generate_period_exemplar(review_pages, scope)
