@@ -353,6 +353,7 @@ def _inspect_period_pages(request, pages, has_exemplar=False):
                 'subject': page.notebook.subject,
                 'image': (page.processed_image or page.image).url if page.processed_image or page.image else '',
                 'text': _saved_inspection_text(page),
+                'ocr_failed': page.ocr_status == CourseNotebookPage.OcrStatus.FAILED,
             }
             for page in ordered_pages
         ], 'has_exemplar': has_exemplar})
@@ -461,11 +462,10 @@ def _generate_period_exemplar(pages, scope):
     notes_by_student = {}
     for page in pages.order_by('student_id', 'created_at', 'id'):
         text = _saved_inspection_text(page).strip()
-        if not text:
-            return JsonResponse({'message': '모든 대상 노트의 텍스트 변환을 완료해 주세요.'}, status=409)
-        notes_by_student.setdefault(page.student_id, []).append(text)
+        if text:
+            notes_by_student.setdefault(page.student_id, []).append(text)
     if not notes_by_student:
-        return JsonResponse({'message': '제출된 노트가 없습니다.'}, status=400)
+        return JsonResponse({'message': '변환에 성공한 노트가 한 장 이상 필요합니다.'}, status=409)
 
     api_key = next((key.strip() for key in _config_value('GOOGLE_API_KEY').split(',') if key.strip()), '')
     if not api_key:
@@ -622,6 +622,14 @@ def course_notebook_period_review(request):
         if mode == 'period' and request.POST.get('page_id'):
             return _inspect_period_pages(request, review_pages)
         audience = _period_exemplar_audience(filter_data, selected_targets, grade_value, class_value, search_query)
+        source_page_id = request.POST.get('source_page_id')
+        if source_page_id and mode in {'exemplar', 'save_exemplar'}:
+            if not re.fullmatch(r'[1-9][0-9]{0,18}', source_page_id):
+                return JsonResponse({'message': '노트 사진을 확인해 주세요.'}, status=400)
+            review_pages = review_pages.filter(pk=source_page_id)
+            if not review_pages.exists():
+                return JsonResponse({'message': '조회 범위에 해당하는 노트 사진이 없습니다.'}, status=404)
+            audience = ('single_page', source_page_id)
         scope = _period_exemplar_scope(request, review_pages, audience)
         if mode == 'period':
             has_exemplar = scope is not None and CourseNotebookExemplar.objects.filter(

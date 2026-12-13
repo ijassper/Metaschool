@@ -1103,6 +1103,41 @@ class CourseNotebookPeriodReviewTests(TestCase):
         self.assertNotIn('브라우저에서 변경한 지시', str(body))
         self.assertNotIn(self.student.name, str(body))
 
+    @patch('activities.views.course_notebook_views._config_value', return_value='test-key')
+    @patch('activities.views.course_notebook_views.generate_course_notebook_exemplar')
+    def test_exemplar_skips_failed_pages_and_supports_a_separate_page_note(self, generate, config):
+        notebook = self.notebooks[0]
+        page = CourseNotebookPage.objects.get(notebook=notebook, student=self.student)
+        page.ocr_status = CourseNotebookPage.OcrStatus.FAILED
+        page.ocr_raw_text = '이전 실패 결과'
+        page.save(update_fields=['ocr_status', 'ocr_raw_text'])
+        other = CourseNotebookPage.objects.create(
+            notebook=notebook, student=self.student, image='course_notebooks/clear.jpg',
+            note_date=page.note_date, ocr_corrected_text='선명한 필기',
+        )
+        url = reverse('course_notebook_period_review')
+        url += f'?start_date=2026-11-05&end_date=2026-11-05&searched=1&subject={notebook.subject}'
+        self.assertTrue(self.client.post(url, {'mode': 'period'}).json()['pages'][0]['ocr_failed'])
+        separate = {'mode': 'exemplar', 'source_page_id': page.id}
+        self.assertEqual(self.client.post(url, separate).status_code, 409)
+        self.assertEqual(self.client.post(url, {
+            **separate, 'source_page_id': self.notebooks[2].pages.get().id,
+        }).status_code, 404)
+        generate.return_value = '전체 모범 노트'
+        self.assertEqual(self.client.post(url, {'mode': 'exemplar'}).json()['text'], '전체 모범 노트')
+        self.assertEqual(generate.call_args.args[0]['학생별 필기'], [[other.ocr_corrected_text]])
+
+        page.ocr_corrected_text = '다시 변환한 필기'
+        page.save(update_fields=['ocr_corrected_text'])
+        generate.return_value = '사진별 모범 노트'
+        self.assertEqual(self.client.post(url, separate).json()['text'], '사진별 모범 노트')
+        self.assertEqual(generate.call_args.args[0]['학생별 필기'], [[page.ocr_corrected_text]])
+        response = self.client.post(url, {**separate, 'mode': 'save_exemplar', 'revision': '1', 'text': '사진별 수정본'})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.client.post(url, separate).json()['text'], '사진별 수정본')
+        self.assertEqual(self.client.post(url, {'mode': 'exemplar'}).json()['text'], '전체 모범 노트')
+        self.assertEqual(generate.call_count, 2)
+
     @patch('activities.course_notebook_exemplar.requests.post')
     @patch('activities.views.course_notebook_views._config_value', return_value='test-key')
     def test_grade_uses_saved_exemplar_and_only_the_selected_students_pages(self, config, gemini):

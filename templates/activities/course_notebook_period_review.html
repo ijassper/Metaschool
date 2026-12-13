@@ -92,6 +92,11 @@
 .inspection-card{min-width:0;padding:6px;background:#fff;border:1px solid #e7daeb;border-radius:9px}
 .inspection-card img{display:block;width:100%;aspect-ratio:3/4;object-fit:contain;background:#faf7fb}
 .inspection-card a{display:block}
+.inspection-pages{display:grid;gap:8px}
+.inspection-page + .inspection-page{border-top:1px solid #e7daeb;padding-top:8px}
+.inspection-page-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px}
+.inspection-page-actions button{padding:4px 8px;border:1px solid #ddd1e2;border-radius:7px;background:#fff;color:#674078;font-weight:750;font-size:.8rem}
+.inspection-page-actions button:disabled{opacity:.55}
 .inspection-results-visible .inspection-cards{grid-template-columns:minmax(0,1fr)}
 .inspection-results-visible .inspection-pair{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:10px;margin-top:6px}
 .inspection-results-visible .inspection-pair.has-feedback{grid-template-columns:minmax(0,2fr) minmax(0,3fr) minmax(0,3fr)}
@@ -240,6 +245,8 @@ document.getElementById('periodPreviewDetail').href=card.dataset.detail;document
   let generating = false;
   let hasExemplar = false;
   let exemplarRevision;
+  let exemplarPageId = null;
+  let exemplarOpener = exemplar;
   let savedExemplarText = '';
   let savingExemplar = false;
   let converting = false;
@@ -269,15 +276,23 @@ document.getElementById('periodPreviewDetail').href=card.dataset.detail;document
     start.parentElement.hidden = !showConversionActions;
     const allConverted = pages.length > 0 && pages.every(page => page.text?.trim());
     start.disabled = !pages.length || allConverted || conversionStarted || grading || !isConversion;
-    exemplar.disabled = !(hasExemplar || allConverted) || converting;
+    const anyConverted = pages.some(page => page.text?.trim());
+    exemplar.disabled = !(hasExemplar || anyConverted) || converting || generating || savingExemplar;
     exemplar.textContent = hasExemplar ? '모범 노트 열기' : '모범 노트 제작';
     gradeStart.disabled = !hasExemplar || converting || grading || savingExemplar;
     retry.hidden = converting || grading || !failedPages.size;
+    for (const page of pages) {
+      const actions = cards.get(page.id)?.nextElementSibling;
+      if (!actions) continue;
+      actions.querySelector('[data-retry-page]').hidden = Boolean(page.text?.trim());
+      actions.querySelector('[data-retry-page]').disabled = converting || grading || generating;
+      actions.querySelector('[data-exemplar-page]').disabled = !page.text?.trim() || converting || generating || savingExemplar;
+    }
     document.getElementById('inspectionStepDescription').textContent = step.selectedOptions[0].dataset.description;
     document.getElementById('inspectionStepAvailability').textContent = allConverted && showConversionActions
       ? '모든 노트의 변환 텍스트를 불러왔습니다.'
       : isConversion ? '새 변환에는 Google Cloud Vision을 사용합니다. 무료 사용량을 넘으면 비용이 발생할 수 있습니다.'
-      : step.value === '3' ? '전체 노트의 텍스트 변환을 완료하면 모범 노트를 제작할 수 있습니다.'
+      : step.value === '3' ? '변환에 성공한 노트로 모범 노트를 제작할 수 있습니다.'
         : step.value === '4' ? '저장된 모범 노트를 기준으로 학생별 점수와 피드백을 생성합니다.'
           : '이 단계는 준비 중입니다.';
   }
@@ -299,6 +314,7 @@ document.getElementById('periodPreviewDetail').href=card.dataset.detail;document
       const payload = await request();
       pages = payload.pages;
       hasExemplar = payload.has_exemplar;
+      for (const page of pages) if (page.ocr_failed && !page.text?.trim()) failedPages.add(page.id);
       renderTargets(pages);
       const savedCount = pages.filter(page => page.text?.trim()).length;
       status.textContent = pages.length ? `조회한 노트 ${pages.length}장 · 변환 완료 ${savedCount}장` : '조회 조건에 제출된 노트가 없습니다.';
@@ -314,18 +330,28 @@ document.getElementById('periodPreviewDetail').href=card.dataset.detail;document
     if (event.target === panel) panel.close();
   });
   step.addEventListener('change', updateStep);
-  exemplar.addEventListener('click', () => {
+  function openExemplar(pageId, opener) {
+    if (generating || savingExemplar) return;
+    if (exemplarPageId !== pageId) {
+      exemplarPageId = pageId;
+      exemplarRevision = undefined;
+      exemplarReader.hidden = exemplarEditor.hidden = editExemplar.hidden = retryExemplar.hidden = true;
+    }
+    exemplarOpener = opener;
+    document.getElementById('exemplarTitle').textContent = pageId ? '사진별 모범 노트' : '모범 노트 제작';
     exemplarPane.hidden = false;
     panel.classList.add('inspection-expanded');
     exemplar.setAttribute('aria-expanded', 'true');
     closeExemplar.focus();
     if (exemplarRevision === undefined && retryExemplar.hidden) generateExemplar();
-  });
+  }
+
+  exemplar.addEventListener('click', () => openExemplar(null, exemplar));
   closeExemplar.addEventListener('click', () => {
     exemplarPane.hidden = true;
     panel.classList.remove('inspection-expanded');
     exemplar.setAttribute('aria-expanded', 'false');
-    exemplar.focus();
+    exemplarOpener.focus();
   });
   panel.addEventListener('cancel', event => {
     if (exemplarPane.hidden) return;
@@ -335,25 +361,29 @@ document.getElementById('periodPreviewDetail').href=card.dataset.detail;document
   async function generateExemplar() {
     if (generating) return;
     generating = true;
+    updateStep();
     retryExemplar.hidden = true;
-    exemplarStatus.textContent = hasExemplar
+    exemplarStatus.textContent = !exemplarPageId && hasExemplar
       ? '저장된 모범 수업노트를 불러오는 중…'
       : '학생 필기를 분석해 모범 수업노트를 작성하는 중…';
     try {
-      const {text, revision, saved} = await request(null, 'exemplar');
-      hasExemplar = true;
+      const fields = exemplarPageId ? {source_page_id: exemplarPageId} : {};
+      const {text, revision, saved} = await request(null, 'exemplar', fields);
+      if (!exemplarPageId) hasExemplar = true;
       savedExemplarText = text;
       exemplarRevision = revision;
       showExemplarReader();
-      exemplarStatus.textContent = saved
-        ? '저장된 모범 수업 노트입니다.'
-        : '생성된 모범 수업노트를 저장했습니다. 검수 후 수정 내용을 저장할 수 있습니다.';
+      const excluded = exemplarPageId ? 0 : pages.filter(page => !page.text?.trim()).length;
+      exemplarStatus.textContent = saved ? '저장된 모범 수업 노트입니다.'
+        : excluded ? `변환 텍스트가 없는 사진 ${excluded}장을 제외하고 모범 노트를 저장했습니다.`
+          : '생성된 모범 수업노트를 저장했습니다.';
       updateStep();
     } catch (error) {
       exemplarStatus.textContent = error.message;
       retryExemplar.hidden = false;
     } finally {
       generating = false;
+      updateStep();
     }
   }
 
@@ -409,12 +439,13 @@ document.getElementById('periodPreviewDetail').href=card.dataset.detail;document
       const {text, revision} = await request(null, 'save_exemplar', {
         text: exemplarText.value,
         revision: exemplarRevision,
+        ...(exemplarPageId ? {source_page_id: exemplarPageId} : {}),
       });
       savedExemplarText = text;
       exemplarRevision = revision;
       showExemplarReader();
       editExemplar.focus();
-      clearAssessments();
+      if (!exemplarPageId) clearAssessments();
       exemplarStatus.textContent = '수정 내용을 저장했습니다.';
     } catch (error) {
       exemplarStatus.textContent = error.message;
@@ -447,13 +478,22 @@ document.getElementById('periodPreviewDetail').href=card.dataset.detail;document
         header.append(heading, score);
         group.append(header, grid);
         results.append(group);
-        studentCards.set(page.student_id, {score, grid, pages: []});
+        studentCards.set(page.student_id, {score, grid, pages: [], subjects: new Map()});
       }
-      const card = document.createElement('article');
-      card.className = 'inspection-card';
-      const subject = document.createElement('strong');
-      subject.textContent = page.subject;
-      card.append(subject);
+      const student = studentCards.get(page.student_id);
+      if (!student.subjects.has(page.subject)) {
+        const card = document.createElement('article');
+        card.className = 'inspection-card';
+        const subject = document.createElement('strong');
+        subject.textContent = page.subject;
+        const pageList = document.createElement('div');
+        pageList.className = 'inspection-pages';
+        card.append(subject, pageList);
+        student.grid.append(card);
+        student.subjects.set(page.subject, pageList);
+      }
+      const pageItem = document.createElement('div');
+      pageItem.className = 'inspection-page';
       const pair = document.createElement('div');
       pair.className = 'inspection-pair';
       if (page.image) {
@@ -472,12 +512,28 @@ document.getElementById('periodPreviewDetail').href=card.dataset.detail;document
         missing.textContent = '노트 이미지 없음';
         pair.append(missing);
       }
-      card.append(pair);
-      const student = studentCards.get(page.student_id);
-      student.grid.append(card);
+      const actions = document.createElement('div');
+      actions.className = 'inspection-page-actions';
+      const retryPage = document.createElement('button');
+      retryPage.type = 'button';
+      retryPage.dataset.retryPage = '';
+      retryPage.textContent = '이 사진 텍스트 변환';
+      retryPage.addEventListener('click', () => convertPages([page]));
+      const separate = document.createElement('button');
+      separate.type = 'button';
+      separate.dataset.exemplarPage = '';
+      separate.textContent = '이 사진 모범 노트';
+      separate.addEventListener('click', () => openExemplar(page.id, separate));
+      actions.append(retryPage, separate);
+      pageItem.append(pair, actions);
+      student.subjects.get(page.subject).append(pageItem);
       student.pages.push(page);
       cards.set(page.id, pair);
       if (page.text?.trim()) showConversionText(pair, page.text);
+      else if (page.ocr_failed) {
+        results.classList.add('inspection-results-visible');
+        showConversionText(pair, '변환 실패 · 이 사진을 다시 변환할 수 있습니다.');
+      }
     }
   }
 
@@ -546,14 +602,14 @@ document.getElementById('periodPreviewDetail').href=card.dataset.detail;document
     title.textContent = '변환된 텍스트';
     content.textContent = text;
     result.append(title, content);
-    pair.querySelector('.inspection-text')?.remove();
+    pair.querySelector('.inspection-text:not(.inspection-feedback)')?.remove();
     pair.insertBefore(result, pair.querySelector('.inspection-feedback'));
     return {title, content};
   }
 
   async function convertPages(targets) {
     if (converting || !targets.length) return;
-    conversionStarted = true;
+    if (targets.length > 1) conversionStarted = true;
     converting = true;
     updateStep();
     results.classList.add('inspection-results-visible');
@@ -573,7 +629,7 @@ document.getElementById('periodPreviewDetail').href=card.dataset.detail;document
           content.textContent = error.message;
         }
       }
-      status.textContent = `완료 ${pages.length - failedPages.size}장 · 실패 ${failedPages.size}장`;
+      status.textContent = `완료 ${pages.filter(page => page.text?.trim()).length}장 · 실패 ${failedPages.size}장`;
     } finally {
       converting = false;
       updateStep();
