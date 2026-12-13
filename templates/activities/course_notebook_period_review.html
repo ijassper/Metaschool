@@ -47,19 +47,23 @@
 .period-search:disabled{background:#e8e1ea;color:#655b69;cursor:not-allowed}
 .inspection-dialog{position:fixed;inset:0 0 0 auto;margin:0;width:min(100%,760px);max-width:100%;height:100%;max-height:100%;border:0;padding:0;color:#342c38;background:#fff;box-shadow:-12px 0 50px #32233e40}
 .inspection-dialog.inspection-expanded{width:min(100%,1520px)}
-.inspection-layout{display:grid;height:100%;grid-template-columns:minmax(0,1fr)}
+.inspection-layout{display:grid;height:100%;grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(0,1fr)}
 .inspection-expanded .inspection-layout{grid-template-columns:repeat(2,minmax(0,1fr))}
 .inspection-pane{min-width:0;overflow:auto;background:#fff}
 .exemplar-pane{border-right:1px solid #e7dceb}
-.exemplar-pane:not([hidden]){animation:inspection-slide-in .22s ease-out}
+.exemplar-pane:not([hidden]){display:flex;flex-direction:column;overflow:hidden;animation:inspection-slide-in .22s ease-out}
 .inspection-actions:not([hidden]){display:flex;gap:8px;flex-wrap:wrap}
 .inspection-actions .period-search{grid-column:auto}
-.exemplar-form{display:grid;gap:12px}
-.exemplar-form textarea,.exemplar-note{width:100%;min-height:max(24rem,60vh);padding:12px;border:1px solid #ddd1e2;border-radius:8px;resize:vertical;color:inherit}
+.exemplar-pane > header{flex-shrink:0}
+.exemplar-pane > .inspection-body{display:flex;flex:1;flex-direction:column;min-height:0;gap:12px}
+.exemplar-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.exemplar-toolbar > button{flex:none;white-space:nowrap}
+.exemplar-form{display:flex;flex:1;flex-direction:column;min-height:0;gap:12px}
 .exemplar-form[hidden]{display:none}
-.exemplar-note{max-height:max(24rem,60vh);overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;resize:none}
+.exemplar-form textarea,.exemplar-note{box-sizing:border-box;flex:1;width:100%;min-height:0;padding:12px;border:1px solid #ddd1e2;border-radius:8px;color:inherit}
+.exemplar-form textarea{resize:none}
+.exemplar-note{overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 .exemplar-note strong{font-weight:750}
-#exemplarStatus{margin-bottom:12px}
 @media(max-width:760px){
   .inspection-expanded .inspection-layout{grid-template-columns:minmax(0,1fr)}
   .inspection-expanded .inspection-primary{display:none}
@@ -122,14 +126,13 @@
     <section class="inspection-pane exemplar-pane" id="exemplarPane" aria-labelledby="exemplarTitle" hidden>
       <header><h2 id="exemplarTitle">모범 노트 제작</h2><button type="button" id="closeExemplar" aria-label="모범 노트 제작 패널 닫기">×</button></header>
       <div class="inspection-body">
-        <p id="exemplarStatus" role="status"></p>
-        <section class="exemplar-form" id="exemplarReader" aria-labelledby="exemplarNoteTitle" hidden>
-          <div id="exemplarNoteTitle">모범 수업노트</div>
-          <div class="exemplar-note" id="exemplarNote" tabindex="0" aria-labelledby="exemplarNoteTitle" role="region"></div>
-          <div class="inspection-actions">
-            <button type="button" class="period-search" id="editExemplar">수정</button>
-          </div>
-        </section>
+        <div class="exemplar-toolbar">
+          <p id="exemplarStatus" role="status"></p>
+          <button type="button" class="period-search" id="editExemplar" hidden>수정</button>
+        </div>
+        <div class="exemplar-form" id="exemplarReader" hidden>
+          <div class="exemplar-note" id="exemplarNote" tabindex="0" aria-label="모범 수업노트 본문" role="region"></div>
+        </div>
         <div class="exemplar-form" id="exemplarEditor" hidden>
           <label for="exemplarText">모범 수업노트</label>
           <textarea id="exemplarText" spellcheck="false"></textarea>
@@ -330,7 +333,7 @@ document.getElementById('periodPreviewDetail').href=card.dataset.detail;document
       exemplarRevision = revision;
       showExemplarReader();
       exemplarStatus.textContent = saved
-        ? '저장된 모범 수업노트입니다.'
+        ? '저장된 모범 수업 노트입니다.'
         : '생성된 모범 수업노트를 저장했습니다. 검수 후 수정 내용을 저장할 수 있습니다.';
       updateStep();
     } catch (error) {
@@ -357,11 +360,13 @@ document.getElementById('periodPreviewDetail').href=card.dataset.detail;document
     exemplarNote.replaceChildren(body);
     exemplarEditor.hidden = true;
     exemplarReader.hidden = false;
+    editExemplar.hidden = false;
   }
 
   editExemplar.addEventListener('click', () => {
     exemplarText.value = savedExemplarText;
     exemplarReader.hidden = true;
+    editExemplar.hidden = true;
     exemplarEditor.hidden = false;
     updateExemplarSave();
     exemplarText.focus();
@@ -369,7 +374,7 @@ document.getElementById('periodPreviewDetail').href=card.dataset.detail;document
 
   cancelExemplarEdit.addEventListener('click', () => {
     showExemplarReader();
-    exemplarStatus.textContent = '저장된 모범 수업노트입니다.';
+    exemplarStatus.textContent = '저장된 모범 수업 노트입니다.';
     editExemplar.focus();
   });
 
