@@ -78,11 +78,8 @@
 .inspection-dialog header button{border:1px solid #ddd1e2;border-radius:9px;background:white;color:#743987;padding:5px 12px;font-size:1.2rem}
 .inspection-body{padding:16px 20px 24px}
 .inspection-workflow{display:grid;gap:8px;padding:14px;background:#faf7fb;border:1px solid #e7dceb;border-radius:12px}
-.inspection-workflow label{font-weight:800}
-.inspection-workflow select{width:100%;padding:8px;border:1px solid #ddd1e2;border-radius:8px;background:white}
 .inspection-dialog p{margin:0;color:#684f70}
 .inspection-body > p{margin:10px 0}
-.inspection-workflow button{justify-self:start}
 .inspection-group{margin-top:14px;padding:10px;background:#f4edf6;border-radius:12px}
 .inspection-student-head{margin-bottom:8px}
 .inspection-student-choice,.inspection-select-all{display:flex;align-items:center;gap:8px}
@@ -165,14 +162,6 @@
     <div class="inspection-body">
       <section class="inspection-workflow" aria-label="노트 검사 작업">
         {% csrf_token %}
-        <label for="inspectionStep">작업 선택</label>
-        <select id="inspectionStep" aria-describedby="inspectionStepDescription inspectionStepAvailability" disabled>
-          {% for title, description in inspection_steps %}
-          <option value="{{ forloop.counter }}" data-description="{{ description }}">{{ forloop.counter }}단계. {{ title }}</option>
-          {% endfor %}
-        </select>
-        <p id="inspectionStepDescription"></p>
-        <p id="inspectionStepAvailability"></p>
         <div class="inspection-actions">
           <button type="button" class="period-search" id="runNotebookInspection" disabled>텍스트 변환 시작</button>
           <button type="button" class="period-search" id="openExemplar" aria-controls="exemplarPane" aria-expanded="false" disabled>모범 노트 제작</button>
@@ -221,7 +210,6 @@ document.getElementById('periodPreviewDetail').href=card.dataset.detail;document
   const toggle = document.getElementById('openNotebookInspection');
   const panel = document.getElementById('notebookInspection');
   const filters = document.getElementById('periodFilters');
-  const step = document.getElementById('inspectionStep');
   const start = document.getElementById('runNotebookInspection');
   const status = document.getElementById('inspectionStatus');
   const exemplar = document.getElementById('openExemplar');
@@ -272,18 +260,12 @@ document.getElementById('periodPreviewDetail').href=card.dataset.detail;document
   }
 
   function updateStep() {
-    const isConversion = step.value === '1';
-    step.disabled = !pages.length || converting || grading;
-    const showConversionActions = isConversion || step.value === '3' || step.value === '4';
-    start.parentElement.hidden = !showConversionActions;
-    const allConverted = pages.length > 0 && pages.every(page => page.text?.trim());
     const busy = converting || grading || generating;
     const selectable = [...studentCards.values()].filter(student => student.pages.length);
     const selected = selectable.filter(student => student.checkbox.checked);
-    start.disabled = !selected.length || busy || !isConversion;
+    start.disabled = !selected.length || busy;
     selectAll.disabled = !selectable.length || busy;
     selectAll.checked = selectable.length > 0 && selected.length === selectable.length;
-    selectAll.indeterminate = selected.length > 0 && !selectAll.checked;
     for (const student of studentCards.values()) student.checkbox.disabled = busy || !student.pages.length;
     const anyConverted = pages.some(page => page.text?.trim());
     exemplar.disabled = !(hasExemplar || anyConverted) || converting || generating || savingExemplar;
@@ -296,13 +278,7 @@ document.getElementById('periodPreviewDetail').href=card.dataset.detail;document
       actions.querySelector('[data-retry-page]').disabled = busy || !studentCards.get(page.student_id).checkbox.checked;
       actions.querySelector('[data-exemplar-page]').disabled = !page.text?.trim() || converting || generating || savingExemplar;
     }
-    document.getElementById('inspectionStepDescription').textContent = step.selectedOptions[0].dataset.description;
-    document.getElementById('inspectionStepAvailability').textContent = allConverted && showConversionActions
-      ? '모든 노트의 변환 텍스트를 불러왔습니다.'
-      : isConversion ? '새 변환에는 Google Cloud Vision을 사용합니다. 무료 사용량을 넘으면 비용이 발생할 수 있습니다.'
-      : step.value === '3' ? '변환에 성공한 노트로 모범 노트를 제작할 수 있습니다.'
-        : step.value === '4' ? '저장된 모범 노트를 기준으로 학생별 점수와 피드백을 생성합니다.'
-          : '이 단계는 준비 중입니다.';
+
   }
 
   function updateFilters() {
@@ -336,7 +312,6 @@ document.getElementById('periodPreviewDetail').href=card.dataset.detail;document
   panel.addEventListener('click', event => {
     if (event.target === panel) panel.close();
   });
-  step.addEventListener('change', updateStep);
   function openExemplar(pageId, opener) {
     if (generating || savingExemplar) return;
     if (exemplarPageId !== pageId) {
