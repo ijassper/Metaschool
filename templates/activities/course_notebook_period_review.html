@@ -92,7 +92,8 @@
 .inspection-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(115px,1fr));gap:8px}
 .inspection-card{min-width:0;padding:6px;background:#fff;border:1px solid #e7daeb;border-radius:9px}
 .inspection-card img{display:block;width:100%;aspect-ratio:3/4;object-fit:contain;background:#faf7fb}
-.inspection-card a{display:block}
+.inspection-image-button{display:block;width:100%;padding:0;border:0;background:transparent;cursor:pointer}
+.inspection-image-button:focus-visible{outline:2px solid #9148aa;outline-offset:2px}
 .inspection-pages{display:grid;gap:8px}
 .inspection-page + .inspection-page{border-top:1px solid #e7daeb;padding-top:8px}
 .inspection-page-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px}
@@ -197,13 +198,50 @@
 </main>
 <dialog class="period-dialog" id="periodPreview" aria-label="노트 사진 미리보기"><div class="period-dialog-head"><div><h2 id="periodPreviewTitle"></h2><p id="periodPreviewMeta"></p><strong id="periodPreviewOcrStatus" class="period-preview-ocr-status"></strong></div><button type="button" data-period-close aria-label="닫기">×</button></div><div class="period-dialog-stage"><img id="periodPreviewImage" alt="학생 노트 사진"><section id="periodPreviewOcr" class="inspection-text" hidden><h4>변환된 텍스트</h4><pre id="periodPreviewText"></pre></section></div><div class="period-dialog-foot"><div><button type="button" data-period-previous>← 이전 사진</button><span id="periodPreviewPosition"></span><button type="button" data-period-next>다음 사진 →</button></div><a id="periodPreviewDetail" href="#">상세 페이지</a></div></dialog>
 <script>
-(()=>{const cards=[...document.querySelectorAll('[data-period-page]')],dialog=document.getElementById('periodPreview');if(!dialog)return;let index=0;const show=i=>{index=i;const card=cards[i];document.getElementById('periodPreviewTitle').textContent=card.dataset.title;document.getElementById('periodPreviewMeta').textContent=card.dataset.meta;document.getElementById('periodPreviewImage').src=card.dataset.image;
-const ocrText = card.dataset.ocrText || '';
-document.getElementById('periodPreviewOcrStatus').textContent = card.dataset.ocrStatus;
-document.getElementById('periodPreviewText').textContent = ocrText;
-document.getElementById('periodPreviewOcr').hidden = !ocrText;
-dialog.classList.toggle('period-dialog-with-ocr', Boolean(ocrText));
-document.getElementById('periodPreviewDetail').href=card.dataset.detail;document.getElementById('periodPreviewPosition').textContent=`${i+1} / ${cards.length}`;dialog.querySelector('[data-period-previous]').disabled=i===0;dialog.querySelector('[data-period-next]').disabled=i===cards.length-1};cards.forEach((card,i)=>card.addEventListener('click',()=>{show(i);dialog.showModal()}));dialog.querySelector('[data-period-close]').addEventListener('click',()=>dialog.close());dialog.querySelector('[data-period-previous]').addEventListener('click',()=>show(index-1));dialog.querySelector('[data-period-next]').addEventListener('click',()=>show(index+1));dialog.addEventListener('click',event=>{if(event.target===dialog)dialog.close()});dialog.addEventListener('keydown',event=>{if(event.key==='ArrowLeft'&&index>0)show(index-1);if(event.key==='ArrowRight'&&index<cards.length-1)show(index+1)})})();
+const openPeriodPreview = (() => {
+  const dialog = document.getElementById('periodPreview');
+  const previous = dialog.querySelector('[data-period-previous]');
+  const next = dialog.querySelector('[data-period-next]');
+  let photos = [];
+  let index = 0;
+
+  function show(position) {
+    index = position;
+    const photo = photos[position];
+    document.getElementById('periodPreviewTitle').textContent = photo.title;
+    document.getElementById('periodPreviewMeta').textContent = photo.meta;
+    document.getElementById('periodPreviewImage').src = photo.image;
+    document.getElementById('periodPreviewOcrStatus').textContent = photo.ocrStatus;
+    document.getElementById('periodPreviewText').textContent = photo.ocrText || '';
+    document.getElementById('periodPreviewOcr').hidden = !photo.ocrText;
+    dialog.classList.toggle('period-dialog-with-ocr', Boolean(photo.ocrText));
+    document.getElementById('periodPreviewDetail').href = photo.detail;
+    document.getElementById('periodPreviewPosition').textContent = `${position + 1} / ${photos.length}`;
+    previous.disabled = position === 0;
+    next.disabled = position === photos.length - 1;
+  }
+
+  function open(items, position) {
+    photos = items;
+    show(position);
+    dialog.showModal();
+  }
+
+  const overview = [...document.querySelectorAll('[data-period-page]')];
+  const overviewPhotos = overview.map(card => card.dataset);
+  overview.forEach((card, position) => card.addEventListener('click', () => open(overviewPhotos, position)));
+  dialog.querySelector('[data-period-close]').addEventListener('click', () => dialog.close());
+  previous.addEventListener('click', () => show(index - 1));
+  next.addEventListener('click', () => show(index + 1));
+  dialog.addEventListener('click', event => {
+    if (event.target === dialog) dialog.close();
+  });
+  dialog.addEventListener('keydown', event => {
+    if (event.key === 'ArrowLeft' && !previous.disabled) show(index - 1);
+    if (event.key === 'ArrowRight' && !next.disabled) show(index + 1);
+  });
+  return open;
+})();
 </script>
 <script>
 (() => {
@@ -487,16 +525,32 @@ document.getElementById('periodPreviewDetail').href=card.dataset.detail;document
       const pair = document.createElement('div');
       pair.className = 'inspection-pair';
       if (page.image) {
-        const link = document.createElement('a');
-        link.href = page.image;
-        link.target = '_blank';
-        link.rel = 'noopener';
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'inspection-image-button';
+        button.setAttribute('aria-haspopup', 'dialog');
+        button.setAttribute('aria-controls', 'periodPreview');
+        button.setAttribute('aria-label', `${page.student} ${page.subject} 노트 사진 미리보기`);
+        button.addEventListener('click', () => {
+          const query = new URLSearchParams(window.location.search);
+          query.set('from', 'period');
+          const imagePages = pages.filter(item => item.image);
+          const photos = imagePages.map(item => ({
+            title: item.title,
+            meta: `${item.student} · ${item.subject} · ${item.date}`,
+            image: item.image,
+            detail: `${item.detail}?${query}`,
+            ocrText: item.text,
+            ocrStatus: item.text ? '변환 완료' : item.ocr_failed ? '변환 실패' : '저장된 변환 결과 없음',
+          }));
+          openPeriodPreview(photos, imagePages.indexOf(page));
+        });
         const image = document.createElement('img');
         image.src = page.image;
         image.loading = 'lazy';
         image.alt = `${page.student} ${page.subject} 노트`;
-        link.append(image);
-        pair.append(link);
+        button.append(image);
+        pair.append(button);
       } else {
         const missing = document.createElement('p');
         missing.textContent = '노트 이미지 없음';
