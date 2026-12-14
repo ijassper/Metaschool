@@ -46,9 +46,14 @@
 }
 .period-search:disabled{background:#e8e1ea;color:#655b69;cursor:not-allowed}
 .inspection-dialog{position:fixed;inset:0 0 0 auto;margin:0;width:min(100%,760px);max-width:100%;height:100%;max-height:100%;border:0;padding:0;color:#342c38;background:#fff;box-shadow:-12px 0 50px #32233e40}
-.inspection-dialog.inspection-expanded{width:min(100%,1520px)}
+.inspection-dialog.inspection-expanded,.inspection-dialog.inspection-grading-open{width:min(100%,1520px)}
 .inspection-layout{display:grid;height:100%;grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(0,1fr)}
-.inspection-expanded .inspection-layout{grid-template-columns:repeat(2,minmax(0,1fr))}
+.inspection-expanded .inspection-layout,.inspection-grading-open .inspection-layout{grid-template-columns:repeat(2,minmax(0,1fr))}
+.inspection-dialog.inspection-expanded.inspection-grading-open{width:min(100%,2280px)}
+.inspection-expanded.inspection-grading-open .inspection-layout{grid-template-columns:repeat(3,minmax(0,1fr))}
+.inspection-grading{border-left:1px solid #e7dceb}
+.inspection-grading .inspection-text{margin-top:8px}
+.inspection-grade-controls{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
 .inspection-pane{container-type:inline-size;min-width:0;overflow:auto;background:#fff}
 .exemplar-pane{border-right:1px solid #e7dceb}
 .exemplar-pane:not([hidden]){display:flex;flex-direction:column;overflow:hidden;animation:inspection-slide-in .22s ease-out}
@@ -65,8 +70,10 @@
 .exemplar-note{overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 .exemplar-note strong{font-weight:750}
 @media(max-width:760px){
-  .inspection-expanded .inspection-layout{grid-template-columns:minmax(0,1fr)}
-  .inspection-expanded .inspection-primary{display:none}
+  .inspection-expanded .inspection-layout,.inspection-grading-open .inspection-layout,
+  .inspection-expanded.inspection-grading-open .inspection-layout{grid-template-columns:minmax(0,1fr)}
+  .inspection-expanded .inspection-primary,.inspection-grading-open .inspection-primary,
+  .inspection-grading-open .exemplar-pane{display:none}
 }
 @media(prefers-reduced-motion:reduce){.exemplar-pane:not([hidden]){animation:none}}
 .inspection-dialog[open]{animation:inspection-slide-in .22s ease-out}
@@ -101,13 +108,12 @@
 .inspection-page-actions button:disabled{opacity:.55}
 .inspection-results-visible .inspection-cards{grid-template-columns:minmax(0,1fr)}
 .inspection-results-visible .inspection-pair{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:10px;margin-top:6px}
-.inspection-results-visible .inspection-pair.has-feedback{grid-template-columns:minmax(0,2fr) minmax(0,3fr) minmax(0,3fr)}
 .inspection-results-visible .inspection-text pre{overflow-wrap:anywhere}
 .inspection-text{min-width:0;padding:10px;border:1px solid #e7daeb;border-radius:8px;background:#faf7fb}
 .inspection-text h4{font-size:.86rem;margin:0 0 6px;font-weight:800}
 .inspection-text pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:min(65vh,420px);overflow:auto;margin:0;font:inherit;font-size:.9rem}
 @container (max-width:540px){
-  .inspection-results-visible .inspection-pair,.inspection-results-visible .inspection-pair.has-feedback{grid-template-columns:minmax(0,1fr)}
+  .inspection-results-visible .inspection-pair{grid-template-columns:minmax(0,1fr)}
 }
 .period-page .period-ocr-badge{color:#674078;font-weight:800}
 .period-dialog-with-ocr .period-dialog-stage{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
@@ -159,20 +165,31 @@
       </div>
     </section>
     <section class="inspection-pane inspection-primary">
-    <header><h2 id="inspectionTitle">노트 검사</h2><button type="button" id="closeNotebookInspection" aria-label="닫기">×</button></header>
+    <header><h2 id="inspectionTitle">텍스트 변환</h2><button type="button" id="closeNotebookInspection" aria-label="닫기">×</button></header>
     <div class="inspection-body">
       <section class="inspection-workflow" aria-label="노트 검사 작업">
         {% csrf_token %}
         <div class="inspection-actions">
           <button type="button" class="period-search" id="runNotebookInspection" disabled>텍스트 변환 시작</button>
           <button type="button" class="period-search" id="openExemplar" aria-controls="exemplarPane" aria-expanded="false" disabled>모범 노트 제작</button>
-          <button type="button" class="period-search" id="gradeNotebookInspection" disabled>노트 검사 시작</button>
+          <button type="button" class="period-search" id="gradeNotebookInspection" aria-controls="inspectionGrading" aria-expanded="false" disabled>노트 검사 시작</button>
         </div>
       </section>
       <p id="inspectionStatus" role="status"></p>
       <label class="inspection-select-all"><input type="checkbox" id="selectAllInspectionStudents" disabled> 제출 학생 전체 선택</label>
       <div id="inspectionResults"></div>
     </div>
+    </section>
+    <section class="inspection-pane inspection-grading" id="inspectionGrading" aria-labelledby="inspectionGradingTitle" hidden>
+      <header><h2 id="inspectionGradingTitle">노트 검사</h2><button type="button" id="closeInspectionGrading" aria-label="노트 검사 패널 닫기">×</button></header>
+      <div class="inspection-body">
+        <div class="inspection-grade-controls">
+          <label class="inspection-select-all"><input type="checkbox" id="selectAllGradingStudents" disabled> 제출 학생 전체 선택</label>
+          <button type="button" class="period-search" id="runSelectedGrading" disabled>선택 학생 검사</button>
+        </div>
+        <p id="gradingStatus" role="status"></p>
+        <div id="gradingResults"></div>
+      </div>
     </section>
     </div>
   </dialog>
@@ -252,6 +269,12 @@ const openPeriodPreview = (() => {
   const status = document.getElementById('inspectionStatus');
   const exemplar = document.getElementById('openExemplar');
   const gradeStart = document.getElementById('gradeNotebookInspection');
+  const gradePane = document.getElementById('inspectionGrading');
+  const closeGrade = document.getElementById('closeInspectionGrading');
+  const gradeAll = document.getElementById('selectAllGradingStudents');
+  const runGrading = document.getElementById('runSelectedGrading');
+  const gradingStatus = document.getElementById('gradingStatus');
+  const gradingResults = document.getElementById('gradingResults');
   const exemplarPane = document.getElementById('exemplarPane');
   const closeExemplar = document.getElementById('closeExemplar');
   const exemplarStatus = document.getElementById('exemplarStatus');
@@ -270,6 +293,7 @@ const openPeriodPreview = (() => {
   const cards = new Map();
   const studentCards = new Map();
   let grading = false;
+  let assessmentRevision;
   let pages = [];
   let loading = false;
   let generating = false;
@@ -308,7 +332,13 @@ const openPeriodPreview = (() => {
     const anyConverted = pages.some(page => page.text?.trim());
     exemplar.disabled = !(hasExemplar || anyConverted) || converting || generating || savingExemplar;
     exemplar.textContent = hasExemplar ? '모범 노트 열기' : '모범 노트 제작';
-    gradeStart.disabled = !hasExemplar || converting || grading || savingExemplar;
+    gradeStart.disabled = !hasExemplar || converting || savingExemplar;
+    const gradeBusy = !hasExemplar || busy || savingExemplar;
+    const selectedForGrading = selectable.filter(student => student.gradeCheckbox.checked);
+    gradeAll.disabled = gradeBusy || !selectable.length;
+    gradeAll.checked = selectable.length > 0 && selectedForGrading.length === selectable.length;
+    runGrading.disabled = gradeBusy || !selectedForGrading.length;
+    for (const student of studentCards.values()) student.gradeCheckbox.disabled = gradeBusy || !student.pages.length;
     for (const page of pages) {
       const actions = cards.get(page.id)?.nextElementSibling;
       if (!actions) continue;
@@ -374,9 +404,13 @@ const openPeriodPreview = (() => {
     exemplarOpener.focus();
   });
   panel.addEventListener('cancel', event => {
-    if (exemplarPane.hidden) return;
-    event.preventDefault();
-    closeExemplar.click();
+    if (!gradePane.hidden) {
+      event.preventDefault();
+      closeGrade.click();
+    } else if (!exemplarPane.hidden) {
+      event.preventDefault();
+      closeExemplar.click();
+    }
   });
   async function generateExemplar() {
     if (generating) return;
@@ -481,6 +515,7 @@ const openPeriodPreview = (() => {
     studentCards.clear();
     cards.clear();
     results.replaceChildren();
+    gradingResults.replaceChildren();
     results.classList.toggle('inspection-results-visible', pages.some(page => page.text?.trim()));
     for (const {id, label} of students) {
       const group = document.createElement('section');
@@ -505,7 +540,22 @@ const openPeriodPreview = (() => {
       header.append(heading, score);
       group.append(header, grid);
       results.append(group);
-      studentCards.set(id, {checkbox, score, grid, pages: [], subjects: new Map()});
+      const gradeGroup = document.createElement('section');
+      gradeGroup.className = 'inspection-group';
+      const gradeHeading = document.createElement('h3');
+      gradeHeading.className = 'inspection-student-choice';
+      const gradeCheckbox = document.createElement('input');
+      gradeCheckbox.type = 'checkbox';
+      gradeCheckbox.id = `grading-student-${id}`;
+      gradeCheckbox.addEventListener('change', updateStep);
+      const gradeLabel = document.createElement('label');
+      gradeLabel.htmlFor = gradeCheckbox.id;
+      gradeLabel.textContent = label;
+      gradeHeading.append(gradeCheckbox, gradeLabel);
+      const gradeResult = document.createElement('div');
+      gradeGroup.append(gradeHeading, gradeResult);
+      gradingResults.append(gradeGroup);
+      studentCards.set(id, {checkbox, score, grid, gradeCheckbox, gradeResult, pages: [], subjects: new Map()});
     }
     for (const page of pages) {
       const student = studentCards.get(page.student_id);
@@ -585,61 +635,85 @@ const openPeriodPreview = (() => {
       missing.className = 'period-missing';
       missing.textContent = '미제출';
       student.grid.append(missing);
+      student.gradeResult.append(missing.cloneNode(true));
     }
   }
 
   function clearAssessments() {
-    for (const {score, grid} of studentCards.values()) {
-      score.hidden = true;
-      grid.querySelector('.inspection-feedback')?.remove();
-      grid.querySelector('.has-feedback')?.classList.remove('has-feedback');
+    assessmentRevision = undefined;
+    for (const student of studentCards.values()) {
+      student.score.hidden = true;
+      if (student.pages.length) student.gradeResult.replaceChildren();
     }
+    gradingStatus.textContent = '';
   }
 
-  gradeStart.addEventListener('click', async () => {
-    if (gradeStart.disabled) return;
+  gradeStart.addEventListener('click', () => {
+    gradePane.hidden = false;
+    panel.classList.add('inspection-grading-open');
+    gradeStart.setAttribute('aria-expanded', 'true');
+    panel.setAttribute('aria-labelledby', 'inspectionGradingTitle');
+    closeGrade.focus();
+  });
+  closeGrade.addEventListener('click', () => {
+    gradePane.hidden = true;
+    panel.classList.remove('inspection-grading-open');
+    gradeStart.setAttribute('aria-expanded', 'false');
+    panel.setAttribute('aria-labelledby', 'inspectionTitle');
+    const mobileExemplar = matchMedia('(max-width:760px)').matches && !exemplarPane.hidden;
+    (mobileExemplar ? closeExemplar : gradeStart).focus();
+  });
+  gradeAll.addEventListener('change', () => {
+    for (const student of studentCards.values()) {
+      if (student.pages.length) student.gradeCheckbox.checked = gradeAll.checked;
+    }
+    updateStep();
+  });
+
+  runGrading.addEventListener('click', async () => {
+    if (runGrading.disabled) return;
+    const selected = [...studentCards].filter(([, student]) => student.gradeCheckbox.checked);
     grading = true;
-    clearAssessments();
     updateStep();
     updateExemplarSave();
     let revision;
     let completed = 0;
     let failed = 0;
     try {
-      const submitted = [...studentCards].filter(([, student]) => student.pages.length);
-      for (const [studentId, student] of submitted) {
-        const firstPage = student.pages[0];
-        const pair = cards.get(firstPage.id);
-        const feedback = document.createElement('section');
-        feedback.className = 'inspection-text inspection-feedback';
-        const title = document.createElement('h4');
-        const content = document.createElement('pre');
-        title.textContent = '교사 피드백';
-        feedback.append(title, content);
-        results.classList.add('inspection-results-visible');
-        pair.classList.add('has-feedback');
-        if (!firstPage.text?.trim()) showConversionText(pair, '저장된 변환 텍스트가 없습니다.');
-        pair.append(feedback);
-        status.textContent = `노트 검사 ${completed + failed + 1} / ${submitted.length}명 처리 중`;
-        content.textContent = '평가 중…';
+      for (const [studentId, student] of selected) {
+        gradingStatus.textContent = `노트 검사 ${completed + failed + 1} / ${selected.length}명 처리 중`;
         try {
           const result = await request(null, 'grade_student', {
             student_id: studentId,
             ...(revision === undefined ? {} : {revision}),
           });
           revision = result.revision;
-          student.score.textContent = `${result.score} / 10점`;
-          student.score.hidden = false;
+          if (assessmentRevision !== undefined && assessmentRevision !== revision) clearAssessments();
+          assessmentRevision = revision;
+          const scoreText = `${result.score} / 10점`;
+          const feedback = document.createElement('section');
+          feedback.className = 'inspection-text';
+          const title = document.createElement('h4');
+          title.textContent = `${scoreText} · 교사 피드백`;
+          const content = document.createElement('pre');
           content.textContent = result.feedback;
+          feedback.append(title, content);
+          student.gradeResult.replaceChildren(feedback);
+          student.score.textContent = scoreText;
+          student.score.hidden = false;
           completed += 1;
         } catch (error) {
-          title.textContent = '노트 검사 실패';
-          content.textContent = error.message;
+          const message = document.createElement('p');
+          message.className = 'inspection-grade-error';
+          message.textContent = error.message;
+          student.gradeResult.querySelector('.inspection-grade-error')?.remove();
+          student.gradeResult.append(message);
           failed += 1;
         }
       }
-      status.textContent = `노트 검사 완료 ${completed}명 · 실패 ${failed}명`;
+      gradingStatus.textContent = `노트 검사 완료 ${completed}명 · 실패 ${failed}명`;
     } finally {
+      for (const [, student] of selected) student.gradeCheckbox.checked = false;
       grading = false;
       updateStep();
       updateExemplarSave();
@@ -654,8 +728,8 @@ const openPeriodPreview = (() => {
     title.textContent = '변환된 텍스트';
     content.textContent = text;
     result.append(title, content);
-    pair.querySelector('.inspection-text:not(.inspection-feedback)')?.remove();
-    pair.insertBefore(result, pair.querySelector('.inspection-feedback'));
+    pair.querySelector('.inspection-text')?.remove();
+    pair.append(result);
     return {title, content};
   }
 
