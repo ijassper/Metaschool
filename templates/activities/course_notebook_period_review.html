@@ -53,6 +53,12 @@
 .inspection-expanded.inspection-grading-open .inspection-layout{grid-template-columns:repeat(3,minmax(0,1fr))}
 .inspection-grading{border-left:1px solid #e7dceb}
 .inspection-grading .inspection-text{margin-top:8px}
+.inspection-primary,.inspection-grading{scrollbar-gutter:stable}
+.inspection-grading-open .inspection-primary,.inspection-grading-open .inspection-grading{overflow-anchor:none}
+.inspection-sticky-menu{position:sticky;top:0;z-index:2;background:#fff}
+.inspection-sticky-menu .inspection-menu-body{padding:12px 20px 8px}
+.inspection-menu-body > p{margin:8px 0}
+.inspection-list-body{padding-top:0}
 .inspection-grade-controls{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
 .inspection-pane{container-type:inline-size;min-width:0;overflow:auto;background:#fff}
 .exemplar-pane{border-right:1px solid #e7dceb}
@@ -165,8 +171,9 @@
       </div>
     </section>
     <section class="inspection-pane inspection-primary">
+    <div class="inspection-sticky-menu" id="conversionMenu">
     <header><h2 id="inspectionTitle">텍스트 변환</h2><button type="button" id="closeNotebookInspection" aria-label="닫기">×</button></header>
-    <div class="inspection-body">
+    <div class="inspection-menu-body">
       <section class="inspection-workflow" aria-label="노트 검사 작업">
         {% csrf_token %}
         <div class="inspection-actions">
@@ -177,17 +184,24 @@
       </section>
       <p id="inspectionStatus" role="status"></p>
       <label class="inspection-select-all"><input type="checkbox" id="selectAllInspectionStudents" disabled> 제출 학생 전체 선택</label>
+    </div>
+    </div>
+    <div class="inspection-body inspection-list-body">
       <div id="inspectionResults"></div>
     </div>
     </section>
     <section class="inspection-pane inspection-grading" id="inspectionGrading" aria-labelledby="inspectionGradingTitle" hidden>
+      <div class="inspection-sticky-menu" id="gradingMenu">
       <header><h2 id="inspectionGradingTitle">노트 검사</h2><button type="button" id="closeInspectionGrading" aria-label="노트 검사 패널 닫기">×</button></header>
-      <div class="inspection-body">
+      <div class="inspection-menu-body">
         <div class="inspection-grade-controls">
           <label class="inspection-select-all"><input type="checkbox" id="selectAllGradingStudents" disabled> 제출 학생 전체 선택</label>
           <button type="button" class="period-search" id="runSelectedGrading" disabled>선택 학생 검사</button>
         </div>
         <p id="gradingStatus" role="status"></p>
+      </div>
+      </div>
+      <div class="inspection-body inspection-list-body">
         <div id="gradingResults"></div>
       </div>
     </section>
@@ -288,6 +302,12 @@ const openPeriodPreview = (() => {
   const saveExemplar = document.getElementById('saveExemplar');
   const selectAll = document.getElementById('selectAllInspectionStudents');
   const results = document.getElementById('inspectionResults');
+  const conversionPane = results.closest('.inspection-pane');
+  const conversionMenu = document.getElementById('conversionMenu');
+  const gradingMenu = document.getElementById('gradingMenu');
+  const singlePane = matchMedia('(max-width:760px)');
+  let layoutTimer;
+
   const initialFilters = new URLSearchParams(new FormData(filters)).toString();
   const inspectionAvailable = !toggle.disabled;
   const cards = new Map();
@@ -320,6 +340,42 @@ const openPeriodPreview = (() => {
     if (!response.ok) throw new Error(payload.message || '요청을 처리하지 못했습니다.');
     return payload;
   }
+
+  function alignComparisonRows() {
+    if (layoutTimer !== undefined) return;
+    layoutTimer = setTimeout(() => {
+      layoutTimer = undefined;
+      const pairs = [[conversionMenu, gradingMenu], ...[...studentCards.values()].map(
+        student => [student.conversionRow, student.gradingRow],
+      )];
+      for (const [left, right] of pairs) {
+        left.style.minHeight = right.style.minHeight = '';
+      }
+      if (gradePane.hidden || singlePane.matches) return;
+      const heights = pairs.map(([left, right]) => Math.ceil(Math.max(
+        left.getBoundingClientRect().height, right.getBoundingClientRect().height,
+      )));
+      pairs.forEach(([left, right], index) => {
+        left.style.minHeight = right.style.minHeight = `${heights[index]}px`;
+      });
+      gradePane.scrollTop = conversionPane.scrollTop;
+    });
+  }
+
+  function syncScroll(source, target) {
+    if (!gradePane.hidden && !singlePane.matches && Math.abs(target.scrollTop - source.scrollTop) > 1) {
+      target.scrollTop = source.scrollTop;
+    }
+  }
+
+  conversionPane.addEventListener('scroll', () => syncScroll(conversionPane, gradePane), {passive: true});
+  gradePane.addEventListener('scroll', () => syncScroll(gradePane, conversionPane), {passive: true});
+  const comparisonObserver = new ResizeObserver(alignComparisonRows);
+  for (const menu of [conversionMenu, gradingMenu]) {
+    for (const child of menu.children) comparisonObserver.observe(child);
+  }
+  window.addEventListener('resize', alignComparisonRows);
+  singlePane.addEventListener('change', alignComparisonRows);
 
   function updateStep() {
     const busy = converting || grading || generating;
@@ -512,6 +568,9 @@ const openPeriodPreview = (() => {
   });
 
   function renderTargets(students, pages) {
+    for (const student of studentCards.values()) {
+      for (const content of student.comparisonContents) comparisonObserver.unobserve(content);
+    }
     studentCards.clear();
     cards.clear();
     results.replaceChildren();
@@ -555,7 +614,12 @@ const openPeriodPreview = (() => {
       const gradeResult = document.createElement('div');
       gradeGroup.append(gradeHeading, gradeResult);
       gradingResults.append(gradeGroup);
-      studentCards.set(id, {checkbox, score, grid, gradeCheckbox, gradeResult, pages: [], subjects: new Map()});
+      const comparisonContents = [header, grid, gradeHeading, gradeResult];
+      for (const content of comparisonContents) comparisonObserver.observe(content);
+      studentCards.set(id, {
+        checkbox, score, grid, gradeCheckbox, gradeResult, pages: [], subjects: new Map(),
+        conversionRow: group, gradingRow: gradeGroup, comparisonContents,
+      });
     }
     for (const page of pages) {
       const student = studentCards.get(page.student_id);
@@ -646,6 +710,7 @@ const openPeriodPreview = (() => {
       if (student.pages.length) student.gradeResult.replaceChildren();
     }
     gradingStatus.textContent = '';
+    alignComparisonRows();
   }
 
   gradeStart.addEventListener('click', () => {
@@ -653,11 +718,13 @@ const openPeriodPreview = (() => {
     panel.classList.add('inspection-grading-open');
     gradeStart.setAttribute('aria-expanded', 'true');
     panel.setAttribute('aria-labelledby', 'inspectionGradingTitle');
+    alignComparisonRows();
     closeGrade.focus();
   });
   closeGrade.addEventListener('click', () => {
     gradePane.hidden = true;
     panel.classList.remove('inspection-grading-open');
+    alignComparisonRows();
     gradeStart.setAttribute('aria-expanded', 'false');
     panel.setAttribute('aria-labelledby', 'inspectionTitle');
     const mobileExemplar = matchMedia('(max-width:760px)').matches && !exemplarPane.hidden;
@@ -710,11 +777,13 @@ const openPeriodPreview = (() => {
           student.gradeResult.append(message);
           failed += 1;
         }
+        alignComparisonRows();
       }
       gradingStatus.textContent = `노트 검사 완료 ${completed}명 · 실패 ${failed}명`;
     } finally {
       for (const [, student] of selected) student.gradeCheckbox.checked = false;
       grading = false;
+      alignComparisonRows();
       updateStep();
       updateExemplarSave();
     }
