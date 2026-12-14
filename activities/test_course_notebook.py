@@ -968,7 +968,12 @@ class CourseNotebookPeriodReviewTests(TestCase):
             'start_date': '2026-11-06', 'end_date': '2026-11-08',
         })
         self.assertEqual(len(empty_day.context['student_groups']), 1)
-        self.assertContains(empty_day, '미제출', count=2)
+        self.assertContains(empty_day, '>미제출<', count=2)
+        empty_url = url + '?start_date=2026-11-06&end_date=2026-11-08&searched=1'
+        self.assertTrue(self.client.get(empty_url).context['inspection_available'])
+        panel = self.client.post(empty_url, {'mode': 'period'}).json()
+        self.assertEqual(panel['pages'], [])
+        self.assertEqual([student['id'] for student in panel['students']], [self.student.id])
         self.assertEqual(self.client.get(url, {
             'start_date': '2026-11-01', 'end_date': '2026-11-08',
             'notebook': str(self.notebooks[0].id),

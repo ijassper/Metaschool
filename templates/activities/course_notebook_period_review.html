@@ -85,6 +85,10 @@
 .inspection-workflow button{justify-self:start}
 .inspection-group{margin-top:14px;padding:10px;background:#f4edf6;border-radius:12px}
 .inspection-student-head{margin-bottom:8px}
+.inspection-student-choice,.inspection-select-all{display:flex;align-items:center;gap:8px}
+.inspection-student-choice input,.inspection-select-all input{flex:none}
+.inspection-student-choice label{cursor:pointer}
+.inspection-cards > .period-missing{grid-column:1/-1;min-height:40px}
 .inspection-student-head:has(.inspection-score:not([hidden])){display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:8px}
 .inspection-student-head .inspection-score{justify-self:center;padding:3px 10px;border:1px solid #e7daeb;border-radius:999px;background:#fff;color:#674078;font-size:.85rem;font-weight:800;white-space:nowrap}
 .inspection-group h3{font-size:1rem;margin:0}
@@ -173,10 +177,10 @@
           <button type="button" class="period-search" id="runNotebookInspection" disabled>텍스트 변환 시작</button>
           <button type="button" class="period-search" id="openExemplar" aria-controls="exemplarPane" aria-expanded="false" disabled>모범 노트 제작</button>
           <button type="button" class="period-search" id="gradeNotebookInspection" disabled>노트 검사 시작</button>
-          <button type="button" class="period-search" id="retryNotebookInspection" hidden>실패한 노트 다시 변환</button>
         </div>
       </section>
       <p id="inspectionStatus" role="status"></p>
+      <label class="inspection-select-all"><input type="checkbox" id="selectAllInspectionStudents" disabled> 제출 학생 전체 선택</label>
       <div id="inspectionResults"></div>
     </div>
     </section>
@@ -233,7 +237,7 @@ document.getElementById('periodPreviewDetail').href=card.dataset.detail;document
   const exemplarText = document.getElementById('exemplarText');
   const retryExemplar = document.getElementById('retryExemplar');
   const saveExemplar = document.getElementById('saveExemplar');
-  const retry = document.getElementById('retryNotebookInspection');
+  const selectAll = document.getElementById('selectAllInspectionStudents');
   const results = document.getElementById('inspectionResults');
   const initialFilters = new URLSearchParams(new FormData(filters)).toString();
   const inspectionAvailable = !toggle.disabled;
@@ -250,8 +254,6 @@ document.getElementById('periodPreviewDetail').href=card.dataset.detail;document
   let savedExemplarText = '';
   let savingExemplar = false;
   let converting = false;
-  let conversionStarted = false;
-  const failedPages = new Set();
 
   async function request(pageId, mode = 'period', fields = {}) {
     const body = new FormData();
@@ -275,17 +277,23 @@ document.getElementById('periodPreviewDetail').href=card.dataset.detail;document
     const showConversionActions = isConversion || step.value === '3' || step.value === '4';
     start.parentElement.hidden = !showConversionActions;
     const allConverted = pages.length > 0 && pages.every(page => page.text?.trim());
-    start.disabled = !pages.length || allConverted || conversionStarted || grading || !isConversion;
+    const busy = converting || grading || generating;
+    const selectable = [...studentCards.values()].filter(student => student.pages.length);
+    const selected = selectable.filter(student => student.checkbox.checked);
+    start.disabled = !selected.length || busy || !isConversion;
+    selectAll.disabled = !selectable.length || busy;
+    selectAll.checked = selectable.length > 0 && selected.length === selectable.length;
+    selectAll.indeterminate = selected.length > 0 && !selectAll.checked;
+    for (const student of studentCards.values()) student.checkbox.disabled = busy || !student.pages.length;
     const anyConverted = pages.some(page => page.text?.trim());
     exemplar.disabled = !(hasExemplar || anyConverted) || converting || generating || savingExemplar;
     exemplar.textContent = hasExemplar ? '모범 노트 열기' : '모범 노트 제작';
     gradeStart.disabled = !hasExemplar || converting || grading || savingExemplar;
-    retry.hidden = converting || grading || !failedPages.size;
     for (const page of pages) {
       const actions = cards.get(page.id)?.nextElementSibling;
       if (!actions) continue;
       actions.querySelector('[data-retry-page]').hidden = Boolean(page.text?.trim());
-      actions.querySelector('[data-retry-page]').disabled = converting || grading || generating;
+      actions.querySelector('[data-retry-page]').disabled = busy || !studentCards.get(page.student_id).checkbox.checked;
       actions.querySelector('[data-exemplar-page]').disabled = !page.text?.trim() || converting || generating || savingExemplar;
     }
     document.getElementById('inspectionStepDescription').textContent = step.selectedOptions[0].dataset.description;
@@ -307,15 +315,14 @@ document.getElementById('periodPreviewDetail').href=card.dataset.detail;document
   window.addEventListener('pageshow', updateFilters);
   toggle.addEventListener('click', async () => {
     panel.showModal();
-    if (loading || pages.length) return;
+    if (loading || studentCards.size) return;
     loading = true;
     status.textContent = '조회한 노트를 불러오는 중…';
     try {
       const payload = await request();
       pages = payload.pages;
       hasExemplar = payload.has_exemplar;
-      for (const page of pages) if (page.ocr_failed && !page.text?.trim()) failedPages.add(page.id);
-      renderTargets(pages);
+      renderTargets(payload.students, pages);
       const savedCount = pages.filter(page => page.text?.trim()).length;
       status.textContent = pages.length ? `조회한 노트 ${pages.length}장 · 변환 완료 ${savedCount}장` : '조회 조건에 제출된 노트가 없습니다.';
     } catch (error) {
@@ -457,29 +464,37 @@ document.getElementById('periodPreviewDetail').href=card.dataset.detail;document
     }
   });
 
-  function renderTargets(pages) {
+  function renderTargets(students, pages) {
     studentCards.clear();
     cards.clear();
     results.replaceChildren();
     results.classList.toggle('inspection-results-visible', pages.some(page => page.text?.trim()));
+    for (const {id, label} of students) {
+      const group = document.createElement('section');
+      group.className = 'inspection-group';
+      const heading = document.createElement('h3');
+      heading.className = 'inspection-student-choice';
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.id = `inspection-student-${id}`;
+      checkbox.addEventListener('change', updateStep);
+      const name = document.createElement('label');
+      name.htmlFor = checkbox.id;
+      name.textContent = label;
+      heading.append(checkbox, name);
+      const grid = document.createElement('div');
+      grid.className = 'inspection-cards';
+      const header = document.createElement('div');
+      header.className = 'inspection-student-head';
+      const score = document.createElement('strong');
+      score.className = 'inspection-score';
+      score.hidden = true;
+      header.append(heading, score);
+      group.append(header, grid);
+      results.append(group);
+      studentCards.set(id, {checkbox, score, grid, pages: [], subjects: new Map()});
+    }
     for (const page of pages) {
-      if (!studentCards.has(page.student_id)) {
-        const group = document.createElement('section');
-        group.className = 'inspection-group';
-        const heading = document.createElement('h3');
-        heading.textContent = page.student;
-        const grid = document.createElement('div');
-        grid.className = 'inspection-cards';
-        const header = document.createElement('div');
-        header.className = 'inspection-student-head';
-        const score = document.createElement('strong');
-        score.className = 'inspection-score';
-        score.hidden = true;
-        header.append(heading, score);
-        group.append(header, grid);
-        results.append(group);
-        studentCards.set(page.student_id, {score, grid, pages: [], subjects: new Map()});
-      }
       const student = studentCards.get(page.student_id);
       if (!student.subjects.has(page.subject)) {
         const card = document.createElement('article');
@@ -535,6 +550,13 @@ document.getElementById('periodPreviewDetail').href=card.dataset.detail;document
         showConversionText(pair, '변환 실패 · 이 사진을 다시 변환할 수 있습니다.');
       }
     }
+    for (const student of studentCards.values()) {
+      if (student.pages.length) continue;
+      const missing = document.createElement('p');
+      missing.className = 'period-missing';
+      missing.textContent = '미제출';
+      student.grid.append(missing);
+    }
   }
 
   function clearAssessments() {
@@ -555,7 +577,8 @@ document.getElementById('periodPreviewDetail').href=card.dataset.detail;document
     let completed = 0;
     let failed = 0;
     try {
-      for (const [studentId, student] of studentCards) {
+      const submitted = [...studentCards].filter(([, student]) => student.pages.length);
+      for (const [studentId, student] of submitted) {
         const firstPage = student.pages[0];
         const pair = cards.get(firstPage.id);
         const feedback = document.createElement('section');
@@ -568,7 +591,7 @@ document.getElementById('periodPreviewDetail').href=card.dataset.detail;document
         pair.classList.add('has-feedback');
         if (!firstPage.text?.trim()) showConversionText(pair, '저장된 변환 텍스트가 없습니다.');
         pair.append(feedback);
-        status.textContent = `노트 검사 ${completed + failed + 1} / ${studentCards.size}명 처리 중`;
+        status.textContent = `노트 검사 ${completed + failed + 1} / ${submitted.length}명 처리 중`;
         content.textContent = '평가 중…';
         try {
           const result = await request(null, 'grade_student', {
@@ -609,34 +632,43 @@ document.getElementById('periodPreviewDetail').href=card.dataset.detail;document
 
   async function convertPages(targets) {
     if (converting || !targets.length) return;
-    if (targets.length > 1) conversionStarted = true;
+
     converting = true;
     updateStep();
     results.classList.add('inspection-results-visible');
     try {
       for (const [index, page] of targets.entries()) {
         status.textContent = `${index + 1} / ${targets.length}장 처리 중`;
+        if (page.text?.trim()) continue;
         const {title, content} = showConversionText(cards.get(page.id), '변환 중…');
         try {
           const {text} = await request(page.id);
           if (!text?.trim()) throw new Error('인식된 텍스트가 없습니다.');
           page.text = text;
           content.textContent = text;
-          failedPages.delete(page.id);
+          page.ocr_failed = false;
         } catch (error) {
-          failedPages.add(page.id);
+          page.ocr_failed = true;
           title.textContent += ' · 실패';
           content.textContent = error.message;
         }
       }
-      status.textContent = `완료 ${pages.filter(page => page.text?.trim()).length}장 · 실패 ${failedPages.size}장`;
+      status.textContent = `완료 ${pages.filter(page => page.text?.trim()).length}장 · 실패 ${pages.filter(page => page.ocr_failed && !page.text?.trim()).length}장`;
     } finally {
+      for (const page of targets) studentCards.get(page.student_id).checkbox.checked = false;
       converting = false;
       updateStep();
     }
   }
-  start.addEventListener('click', () => convertPages(pages.filter(page => !page.text?.trim())));
-  retry.addEventListener('click', () => convertPages(pages.filter(page => failedPages.has(page.id))));
+  selectAll.addEventListener('change', () => {
+    for (const student of studentCards.values()) {
+      if (student.pages.length) student.checkbox.checked = selectAll.checked;
+    }
+    updateStep();
+  });
+  start.addEventListener('click', () => convertPages(
+    pages.filter(page => studentCards.get(page.student_id).checkbox.checked),
+  ));
   updateStep();
 })();
 </script>

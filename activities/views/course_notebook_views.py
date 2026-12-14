@@ -338,25 +338,34 @@ def _saved_inspection_text(page):
     )
 
 
-def _inspect_period_pages(request, pages, has_exemplar=False):
+def _inspection_student_label(student):
+    return f'{student.grade}학년 {student.class_no}반 {student.number}번 {student.name}'
+
+
+def _inspect_period_pages(request, pages, has_exemplar=False, students=None):
     page_id = request.POST.get('page_id')
     if not page_id:
         ordered_pages = pages.select_related('student', 'notebook').order_by(
             'student__grade', 'student__class_no', 'student__number', 'notebook__subject', 'id',
         )
-        return JsonResponse({'pages': [
+        payload = {'pages': [
             {
                 'id': page.id,
                 'student_id': page.student_id,
-                'student': f'{page.student.grade}학년 {page.student.class_no}반 '
-                           f'{page.student.number}번 {page.student.name}',
+                'student': _inspection_student_label(page.student),
                 'subject': page.notebook.subject,
                 'image': (page.processed_image or page.image).url if page.processed_image or page.image else '',
                 'text': _saved_inspection_text(page),
                 'ocr_failed': page.ocr_status == CourseNotebookPage.OcrStatus.FAILED,
             }
             for page in ordered_pages
-        ], 'has_exemplar': has_exemplar})
+        ], 'has_exemplar': has_exemplar}
+        if students is not None:
+            payload['students'] = [
+                {'id': student.id, 'label': _inspection_student_label(student)}
+                for student in students.order_by('grade', 'class_no', 'number', 'name', 'id')
+            ]
+        return JsonResponse(payload)
     if not page_id.isascii() or not page_id.isdigit():
         return JsonResponse({'message': '노트 번호가 올바르지 않습니다.'}, status=400)
     with transaction.atomic():
@@ -635,7 +644,7 @@ def course_notebook_period_review(request):
             has_exemplar = scope is not None and CourseNotebookExemplar.objects.filter(
                 **scope, revision__gt=0,
             ).exists()
-            return _inspect_period_pages(request, review_pages, has_exemplar)
+            return _inspect_period_pages(request, review_pages, has_exemplar, students)
         if scope is None:
             return JsonResponse({'message': '제출 노트가 있는 날짜와 과목 한 가지씩을 조회해 주세요.'}, status=400)
         if mode == 'grade_student':
@@ -700,7 +709,7 @@ def course_notebook_period_review(request):
         'notebooks': notebooks,
         'subjects': subjects,
         'selected_subject': selected_subject,
-        'inspection_available': searched and not date_error and review_pages.exists(),
+        'inspection_available': searched and not date_error and bool(total_students),
         'inspection_steps': [
             ('텍스트 변환', '노트 사진에서 텍스트를 추출합니다. 저장된 변환 결과는 재사용합니다.'),
             ('수업 내용 분석', '변환된 필기에서 수업의 핵심 개념과 내용을 정리합니다.'),
