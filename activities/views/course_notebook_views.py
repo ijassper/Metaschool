@@ -26,7 +26,7 @@ from django.views.decorators.http import require_http_methods, require_POST
 from accounts.decorators import teacher_required
 from accounts.models import Student
 from ..models import (
-    CourseNotebook, CourseNotebookExemplar, CourseNotebookMaterial, CourseNotebookPage,
+    CourseNotebook, CourseNotebookAssessment, CourseNotebookExemplar, CourseNotebookMaterial, CourseNotebookPage,
     CourseNotebookSection, CourseNotebookStickyNote,
 )
 from ..course_notebook_processing import (
@@ -342,7 +342,7 @@ def _inspection_student_label(student):
     return f'{student.grade}학년 {student.class_no}반 {student.number}번 {student.name}'
 
 
-def _inspect_period_pages(request, pages, has_exemplar=False, students=None):
+def _inspect_period_pages(request, pages, exemplar=None, students=None):
     page_id = request.POST.get('page_id')
     if not page_id:
         ordered_pages = pages.select_related('student', 'notebook').order_by(
@@ -362,11 +362,16 @@ def _inspect_period_pages(request, pages, has_exemplar=False, students=None):
                 'ocr_failed': page.ocr_status == CourseNotebookPage.OcrStatus.FAILED,
             }
             for page in ordered_pages
-        ], 'has_exemplar': has_exemplar}
+        ], 'has_exemplar': exemplar is not None}
         if students is not None:
             payload['students'] = [
                 {'id': student.id, 'label': _inspection_student_label(student)}
                 for student in students.order_by('grade', 'class_no', 'number', 'name', 'id')
+            ]
+        if exemplar is not None:
+            payload['assessments'] = [
+                _assessment_data(assessment, exemplar.revision)
+                for assessment in exemplar.assessments.filter(student_id__in=students.order_by().values('id'))
             ]
         return JsonResponse(payload)
     if not page_id.isascii() or not page_id.isdigit():
@@ -432,6 +437,42 @@ def _save_period_exemplar(request, scope):
     return JsonResponse({'text': text, 'revision': next_revision, 'saved': True})
 
 
+def _assessment_data(assessment, exemplar_revision):
+    return {
+        'student_id': assessment.student_id,
+        'score': assessment.score_half_points / 2,
+        'feedback': assessment.feedback,
+        'revision': exemplar_revision,
+        'assessment_revision': assessment.revision,
+        'stale': assessment.exemplar_revision != exemplar_revision,
+    }
+
+
+def _save_period_assessment(request, scope, students):
+    student_id = request.POST.get('student_id', '')
+    revision = request.POST.get('assessment_revision', '')
+    score = request.POST.get('score', '')
+    feedback = request.POST.get('feedback', '').strip()
+    if (not re.fullmatch(r'[1-9][0-9]{0,18}', student_id)
+            or not re.fullmatch(r'[1-9][0-9]{0,8}', revision)
+            or not re.fullmatch(r'(?:10(?:\.0)?|[0-9](?:\.[05])?)', score)
+            or not feedback or len(feedback) > 10000):
+        return JsonResponse({'message': '점수는 0~10점 사이의 0.5점 단위로, 피드백은 10,000자 이내로 입력해 주세요.'}, status=400)
+
+    with transaction.atomic():
+        exemplar = get_object_or_404(CourseNotebookExemplar.objects.select_for_update(), **scope, revision__gt=0)
+        assessment = get_object_or_404(
+            exemplar.assessments.filter(student_id__in=students.order_by().values('id')), student_id=student_id,
+        )
+        if assessment.revision != int(revision):
+            return JsonResponse({'message': '다른 화면에서 검사 결과가 수정되었습니다. 다시 조회해 주세요.'}, status=409)
+        assessment.score_half_points = int(float(score) * 2)
+        assessment.feedback = feedback
+        assessment.revision += 1
+        assessment.save(update_fields=['score_half_points', 'feedback', 'revision', 'updated_at'])
+    return JsonResponse(_assessment_data(assessment, exemplar.revision))
+
+
 def _grade_period_student(request, pages, scope):
     exemplar = CourseNotebookExemplar.objects.filter(**scope, revision__gt=0).first()
     if not exemplar:
@@ -442,6 +483,7 @@ def _grade_period_student(request, pages, scope):
     student_id = request.POST.get('student_id', '')
     if not re.fullmatch(r'[1-9][0-9]{0,18}', student_id):
         return JsonResponse({'message': '검사할 학생을 확인해 주세요.'}, status=400)
+    student_id = int(student_id)
     texts = [
         _saved_inspection_text(page).strip()
         for page in pages.filter(student_id=student_id).order_by('created_at', 'id')
@@ -450,6 +492,11 @@ def _grade_period_student(request, pages, scope):
         return JsonResponse({'message': '조회 조건에 해당하는 학생 노트가 없습니다.'}, status=404)
     if not all(texts):
         return JsonResponse({'message': '이 학생의 모든 노트를 먼저 텍스트로 변환해 주세요.'}, status=409)
+    current = exemplar.assessments.filter(student_id=student_id).first()
+    baseline = current.revision if current else 0
+    requested_revision = request.POST.get('assessment_revision')
+    if requested_revision is not None and requested_revision != str(baseline):
+        return JsonResponse({'message': '다른 화면에서 검사 결과가 수정되었습니다. 다시 조회해 주세요.'}, status=409)
     api_key = next((key.strip() for key in _config_value('GOOGLE_API_KEY').split(',') if key.strip()), '')
     if not api_key:
         return JsonResponse({'message': '시스템 설정 센터에 Gemini API 키를 등록해 주세요.'}, status=422)
@@ -463,7 +510,20 @@ def _grade_period_student(request, pages, scope):
         assessment = grade_course_notebook(lesson, api_key)
     except (requests.RequestException, ValueError):
         return JsonResponse({'message': '노트 평가를 생성하지 못했습니다. 잠시 후 다시 시도해 주세요.'}, status=502)
-    return JsonResponse({**assessment, 'revision': exemplar.revision})
+    with transaction.atomic():
+        latest_exemplar = CourseNotebookExemplar.objects.select_for_update().get(pk=exemplar.pk)
+        if latest_exemplar.revision != exemplar.revision:
+            return JsonResponse({'message': '모범 노트가 수정되었습니다. 검사를 다시 시작해 주세요.'}, status=409)
+        current = latest_exemplar.assessments.filter(student_id=student_id).first()
+        if (current.revision if current else 0) != baseline:
+            return JsonResponse({'message': '다른 화면에서 검사 결과가 수정되었습니다. 다시 조회해 주세요.'}, status=409)
+        saved, _ = latest_exemplar.assessments.update_or_create(student_id=student_id, defaults={
+            'score_half_points': int(assessment['score'] * 2),
+            'feedback': assessment['feedback'],
+            'exemplar_revision': exemplar.revision,
+            'revision': baseline + 1,
+        })
+    return JsonResponse(_assessment_data(saved, exemplar.revision))
 
 
 def _generate_period_exemplar(pages, scope):
@@ -564,7 +624,7 @@ def _period_exemplar_audience(options, targets, grade, class_no, search):
 def course_notebook_period_review(request):
     """Review every target student's notebooks for a selected note-date range."""
     today = timezone.localdate()
-    if request.method == 'POST' and request.POST.get('mode') not in {'period', 'exemplar', 'save_exemplar', 'grade_student'}:
+    if request.method == 'POST' and request.POST.get('mode') not in {'period', 'exemplar', 'save_exemplar', 'grade_student', 'save_assessment'}:
         return _period_notebook_inspection(request, today)
     start_value = request.GET.get('start_date', today.isoformat()).strip()
     end_value = request.GET.get('end_date', today.isoformat()).strip()
@@ -644,12 +704,12 @@ def course_notebook_period_review(request):
             audience = ('single_page', source_page_id)
         scope = _period_exemplar_scope(request, review_pages, audience)
         if mode == 'period':
-            has_exemplar = scope is not None and CourseNotebookExemplar.objects.filter(
-                **scope, revision__gt=0,
-            ).exists()
-            return _inspect_period_pages(request, review_pages, has_exemplar, students)
+            exemplar = CourseNotebookExemplar.objects.filter(**scope, revision__gt=0).first() if scope else None
+            return _inspect_period_pages(request, review_pages, exemplar, students)
         if scope is None:
             return JsonResponse({'message': '제출 노트가 있는 날짜와 과목 한 가지씩을 조회해 주세요.'}, status=400)
+        if mode == 'save_assessment':
+            return _save_period_assessment(request, scope, students)
         if mode == 'grade_student':
             return _grade_period_student(request, review_pages, scope)
         if mode == 'save_exemplar':

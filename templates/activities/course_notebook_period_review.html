@@ -61,6 +61,11 @@
 .inspection-sticky-menu .inspection-menu-body{padding:12px 20px 8px}
 .inspection-menu-body > p{margin:8px 0}
 .inspection-list-body{padding-top:0}
+.inspection-assessment-form{display:grid;gap:8px}
+.inspection-assessment-form label{display:grid;gap:4px;font-weight:700}
+.inspection-assessment-form input,.inspection-assessment-form textarea{width:100%;padding:7px;border:1px solid #ddd1e2;border-radius:8px}
+.inspection-assessment-form textarea{min-height:110px;resize:vertical}
+.inspection-assessment-revise{margin-top:8px}
 .inspection-grade-controls{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
 .inspection-pane{container-type:inline-size;min-width:0;overflow:auto;background:#fff}
 .exemplar-pane{border-right:1px solid #e7dceb}
@@ -315,7 +320,7 @@ const openPeriodPreview = (() => {
   const cards = new Map();
   const studentCards = new Map();
   let grading = false;
-  let assessmentRevision;
+  let activeAssessmentEditor = null;
   let pages = [];
   let loading = false;
   let generating = false;
@@ -391,12 +396,16 @@ const openPeriodPreview = (() => {
     exemplar.disabled = !(hasExemplar || anyConverted) || converting || generating || savingExemplar;
     exemplar.textContent = hasExemplar ? '모범 노트 열기' : '모범 노트 제작';
     gradeStart.disabled = !hasExemplar || converting || savingExemplar;
-    const gradeBusy = !hasExemplar || busy || savingExemplar;
+    const gradeBusy = !hasExemplar || busy || savingExemplar || Boolean(activeAssessmentEditor);
     const selectedForGrading = selectable.filter(student => student.gradeCheckbox.checked);
     gradeAll.disabled = gradeBusy || !selectable.length;
     gradeAll.checked = selectable.length > 0 && selectedForGrading.length === selectable.length;
     runGrading.disabled = gradeBusy || !selectedForGrading.length;
-    for (const student of studentCards.values()) student.gradeCheckbox.disabled = gradeBusy || !student.pages.length;
+    for (const student of studentCards.values()) {
+      student.gradeCheckbox.disabled = gradeBusy || !student.pages.length;
+      const edit = student.gradeResult.querySelector('.inspection-assessment-revise');
+      if (edit) edit.disabled = gradeBusy;
+    }
     for (const page of pages) {
       const actions = cards.get(page.id)?.nextElementSibling;
       if (!actions) continue;
@@ -425,6 +434,10 @@ const openPeriodPreview = (() => {
       pages = payload.pages;
       hasExemplar = payload.has_exemplar;
       renderTargets(payload.students, pages);
+      for (const result of payload.assessments || []) {
+        const student = studentCards.get(result.student_id);
+        if (student) showAssessment(result.student_id, student, result);
+      }
       const savedCount = pages.filter(page => page.text?.trim()).length;
       status.textContent = pages.length ? `조회한 노트 ${pages.length}장 · 변환 완료 ${savedCount}장` : '조회 조건에 제출된 노트가 없습니다.';
     } catch (error) {
@@ -536,7 +549,7 @@ const openPeriodPreview = (() => {
   function updateExemplarSave() {
     const text = exemplarText.value.trim();
     cancelExemplarEdit.disabled = savingExemplar;
-    saveExemplar.disabled = savingExemplar || grading || !text || text === savedExemplarText;
+    saveExemplar.disabled = savingExemplar || grading || Boolean(activeAssessmentEditor) || !text || text === savedExemplarText;
   }
 
   exemplarText.addEventListener('input', updateExemplarSave);
@@ -557,7 +570,11 @@ const openPeriodPreview = (() => {
       exemplarRevision = revision;
       showExemplarReader();
       editExemplar.focus();
-      if (!exemplarPageId) clearAssessments();
+      if (!exemplarPageId) {
+        for (const [studentId, student] of studentCards) {
+          if (student.assessment) showAssessment(studentId, student, {...student.assessment, stale: true});
+        }
+      }
       exemplarStatus.textContent = '수정 내용을 저장했습니다.';
     } catch (error) {
       exemplarStatus.textContent = error.message;
@@ -705,14 +722,113 @@ const openPeriodPreview = (() => {
     }
   }
 
-  function clearAssessments() {
-    assessmentRevision = undefined;
-    for (const student of studentCards.values()) {
-      student.score.hidden = true;
-      if (student.pages.length) student.gradeResult.replaceChildren();
+  function showAssessment(studentId, student, result) {
+    student.assessment = result;
+    const scoreText = `${result.score} / 10점`;
+    const feedback = document.createElement('section');
+    feedback.className = 'inspection-text';
+    const title = document.createElement('h4');
+    title.textContent = `${scoreText} · 교사 피드백`;
+    const content = document.createElement('pre');
+    content.textContent = result.feedback;
+    feedback.append(title, content);
+    if (result.stale) {
+      const basis = document.createElement('p');
+      basis.textContent = '이전 모범 노트 기준';
+      feedback.append(basis);
     }
-    gradingStatus.textContent = '';
+    const edit = document.createElement('button');
+    edit.type = 'button';
+    edit.className = 'period-search inspection-assessment-revise';
+    edit.textContent = '수정';
+    edit.addEventListener('click', () => editAssessment(studentId, student));
+    feedback.append(edit);
+    student.gradeResult.replaceChildren(feedback);
+    student.score.textContent = scoreText;
+    student.score.hidden = false;
     alignComparisonRows();
+    return edit;
+  }
+
+  function editAssessment(studentId, student) {
+    if (grading || activeAssessmentEditor || savingExemplar) return;
+    activeAssessmentEditor = student;
+    const result = student.assessment;
+    const form = document.createElement('form');
+    form.className = 'inspection-text inspection-assessment-form';
+    const scoreLabel = document.createElement('label');
+    scoreLabel.textContent = '점수 (10점 만점)';
+    const score = document.createElement('input');
+    score.type = 'number';
+    score.min = '0';
+    score.max = '10';
+    score.step = '0.5';
+    score.required = true;
+    score.value = result.score;
+    scoreLabel.append(score);
+
+    const feedbackLabel = document.createElement('label');
+    feedbackLabel.textContent = '교사 피드백';
+    const feedback = document.createElement('textarea');
+    feedback.required = true;
+    feedback.maxLength = 10000;
+    feedback.value = result.feedback;
+    feedbackLabel.append(feedback);
+    const message = document.createElement('p');
+    message.setAttribute('role', 'status');
+
+    const actions = document.createElement('div');
+    actions.className = 'inspection-actions';
+    const save = document.createElement('button');
+    save.type = 'submit';
+    save.className = 'period-search';
+    save.textContent = '저장';
+    const cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.className = 'period-search';
+    cancel.textContent = '취소';
+    actions.append(save, cancel);
+    form.append(scoreLabel, feedbackLabel, actions, message);
+    student.gradeResult.replaceChildren(form);
+    updateStep();
+    updateExemplarSave();
+    alignComparisonRows();
+    score.focus();
+
+    function finish(updated) {
+      activeAssessmentEditor = null;
+      const edit = showAssessment(studentId, student, updated);
+      updateStep();
+      updateExemplarSave();
+      edit.focus();
+    }
+
+    cancel.addEventListener('click', () => finish(result));
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (save.disabled) return;
+      if (!feedback.value.trim()) {
+        message.textContent = '피드백을 입력해 주세요.';
+        feedback.focus();
+        return;
+      }
+      save.disabled = cancel.disabled = score.readOnly = feedback.readOnly = true;
+      try {
+        const updated = await request(null, 'save_assessment', {
+          student_id: studentId,
+          score: score.valueAsNumber,
+          feedback: feedback.value,
+          assessment_revision: result.assessment_revision,
+        });
+        gradingStatus.textContent = '점수와 피드백을 저장했습니다.';
+        finish(updated);
+      } catch (error) {
+        message.textContent = error.message;
+      } finally {
+        save.disabled = cancel.disabled = score.readOnly = feedback.readOnly = false;
+        alignComparisonRows();
+      }
+    });
   }
 
   gradeStart.addEventListener('click', () => {
@@ -754,22 +870,11 @@ const openPeriodPreview = (() => {
         try {
           const result = await request(null, 'grade_student', {
             student_id: studentId,
+            assessment_revision: student.assessment?.assessment_revision ?? 0,
             ...(revision === undefined ? {} : {revision}),
           });
           revision = result.revision;
-          if (assessmentRevision !== undefined && assessmentRevision !== revision) clearAssessments();
-          assessmentRevision = revision;
-          const scoreText = `${result.score} / 10점`;
-          const feedback = document.createElement('section');
-          feedback.className = 'inspection-text';
-          const title = document.createElement('h4');
-          title.textContent = `${scoreText} · 교사 피드백`;
-          const content = document.createElement('pre');
-          content.textContent = result.feedback;
-          feedback.append(title, content);
-          student.gradeResult.replaceChildren(feedback);
-          student.score.textContent = scoreText;
-          student.score.hidden = false;
+          showAssessment(studentId, student, result);
           completed += 1;
         } catch (error) {
           const message = document.createElement('p');

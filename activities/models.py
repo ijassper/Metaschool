@@ -1121,6 +1121,24 @@ class CourseNotebookExemplar(models.Model):
         ]
 
 
+class CourseNotebookAssessment(models.Model):
+    """The latest generated or teacher-reviewed result for a scoped model note."""
+
+    exemplar = models.ForeignKey(CourseNotebookExemplar, on_delete=models.CASCADE, related_name='assessments')
+    student = models.ForeignKey(Student, on_delete=models.CASCADE)
+    score_half_points = models.PositiveSmallIntegerField()
+    feedback = models.TextField()
+    exemplar_revision = models.PositiveIntegerField()
+    revision = models.PositiveIntegerField(default=1)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['exemplar', 'student'], name='unique_notebook_assessment_student'),
+            models.CheckConstraint(check=models.Q(score_half_points__lte=20), name='notebook_assessment_score_max'),
+        ]
+
+
 class CourseNotebookPage(models.Model):
     """학생이 촬영해 올린 교과 수업 노트 한 페이지."""
 

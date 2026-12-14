@@ -1171,7 +1171,29 @@ class CourseNotebookPeriodReviewTests(TestCase):
         }]}}
         gemini.return_value.json.return_value = {'candidates': [candidate]}
         result = self.client.post(url, student_request)
-        self.assertEqual(result.json(), {'score': 9.0, 'feedback': '잘 정리했구나.', 'revision': 1})
+        self.assertEqual(result.json(), {
+            'student_id': self.student.id, 'score': 9.0, 'feedback': '잘 정리했구나.',
+            'revision': 1, 'assessment_revision': 1, 'stale': False,
+        })
+        self.assertEqual(self.client.post(url, {'mode': 'period'}).json()['assessments'], [result.json()])
+        edit = {
+            'mode': 'save_assessment', 'student_id': self.student.id, 'assessment_revision': 1,
+            'score': '8.5', 'feedback': '교사가 수정한 피드백',
+        }
+        self.assertEqual(self.client.post(url, {**edit, 'score': '8.2'}).status_code, 400)
+        updated = self.client.post(url, edit).json()
+        self.assertEqual((updated['score'], updated['feedback'], updated['assessment_revision']),
+                         (8.5, '교사가 수정한 피드백', 2))
+        self.assertEqual(self.client.post(url, {'mode': 'period'}).json()['assessments'], [updated])
+        self.assertEqual(self.client.post(url, edit).status_code, 409)
+        self.assertEqual(self.client.post(url, {**student_request, 'assessment_revision': 1}).status_code, 409)
+        self.assertEqual(self.client.post(url + '&q=다른학생', {'mode': 'period'}).json().get('assessments', []), [])
+        saved = self.client.post(url, {'mode': 'save_exemplar', 'revision': 1, 'text': '수정된 모범 노트'})
+        self.assertEqual(saved.status_code, 200)
+        older = self.client.post(url, {'mode': 'period'}).json()['assessments'][0]
+        self.assertTrue(older['stale'])
+        self.assertEqual(older['feedback'], updated['feedback'])
+        gemini.assert_called_once()
         body = gemini.call_args.kwargs['json']
         request_text = body['contents'][0]['parts'][0]['text']
         self.assertIn('모범 필기', request_text)
