@@ -509,7 +509,10 @@ def _grade_period_student(request, pages, scope):
     try:
         assessment = grade_course_notebook(lesson, api_key)
     except (requests.RequestException, ValueError):
-        return JsonResponse({'message': '노트 평가를 생성하지 못했습니다. 잠시 후 다시 시도해 주세요.'}, status=502)
+        return JsonResponse({
+            'code': 'assessment_ai_failed',
+            'message': '노트 평가를 생성하지 못했습니다. 잠시 후 다시 시도해 주세요.',
+        }, status=502)
     with transaction.atomic():
         latest_exemplar = CourseNotebookExemplar.objects.select_for_update().get(pk=exemplar.pk)
         if latest_exemplar.revision != exemplar.revision:
