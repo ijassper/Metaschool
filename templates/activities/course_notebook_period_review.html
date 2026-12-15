@@ -69,10 +69,15 @@
 .inspection-sticky-menu .inspection-menu-body{padding:12px 20px 8px}
 .inspection-menu-body > p{margin:8px 0}
 .inspection-list-body{padding-top:0}
-.inspection-assessment-form{display:grid;gap:8px}
+.inspection-grading .inspection-group{display:flex;flex-direction:column}
+.inspection-grade-result:has(.inspection-assessment-form){display:flex;flex:1;flex-direction:column}
+.inspection-assessment-form{display:flex;flex:1;flex-direction:column;gap:8px}
+.inspection-assessment-feedback{flex:1;grid-template-rows:auto minmax(110px,1fr)}
+.inspection-grading .inspection-assessment-title,.inspection-grading .inspection-text pre{font-size:calc(.9rem + 2pt);text-align:left}
+.inspection-grading .inspection-assessment-form textarea{font-size:calc(.9rem + 2pt)}
 .inspection-assessment-form label{display:grid;gap:4px;font-weight:700}
 .inspection-assessment-form input,.inspection-assessment-form textarea{width:100%;padding:7px;border:1px solid #ddd1e2;border-radius:8px}
-.inspection-assessment-form textarea{min-height:110px;resize:vertical}
+.inspection-assessment-form textarea{min-height:110px;height:100%;box-sizing:border-box;resize:none}
 .inspection-assessment-revise{margin-top:8px}
 .inspection-menu-body > .inspection-actions{justify-content:flex-end}
 .inspection-pane{container-type:inline-size;min-width:0;overflow:auto;background:#fff}
@@ -642,12 +647,19 @@ const openPeriodPreview = (() => {
       gradeLabel.textContent = label;
       gradeHeading.append(gradeCheckbox, gradeLabel);
       const gradeResult = document.createElement('div');
-      gradeGroup.append(gradeHeading, gradeResult);
+      gradeResult.className = 'inspection-grade-result';
+      const gradeHeader = document.createElement('div');
+      gradeHeader.className = 'inspection-student-head';
+      const gradeScore = document.createElement('strong');
+      gradeScore.className = 'inspection-score';
+      gradeScore.hidden = true;
+      gradeHeader.append(gradeHeading, gradeScore);
+      gradeGroup.append(gradeHeader, gradeResult);
       gradingResults.append(gradeGroup);
-      const comparisonContents = [header, grid, gradeHeading, gradeResult];
+      const comparisonContents = [header, grid, gradeHeader, gradeResult];
       for (const content of comparisonContents) comparisonObserver.observe(content);
       studentCards.set(id, {
-        checkbox, score, grid, gradeCheckbox, gradeResult, pages: [], subjects: new Map(),
+        checkbox, score, grid, gradeCheckbox, gradeScore, gradeResult, pages: [], subjects: new Map(),
         conversionRow: group, gradingRow: gradeGroup, comparisonContents,
       });
     }
@@ -772,7 +784,8 @@ const openPeriodPreview = (() => {
     const feedback = document.createElement('section');
     feedback.className = 'inspection-text';
     const title = document.createElement('h4');
-    title.textContent = `${scoreText} · 교사 피드백`;
+    title.className = 'inspection-assessment-title';
+    title.textContent = '교사 피드백';
     const content = document.createElement('pre');
     content.textContent = result.feedback;
     feedback.append(title, content);
@@ -790,6 +803,8 @@ const openPeriodPreview = (() => {
     student.gradeResult.replaceChildren(feedback);
     student.score.textContent = scoreText;
     student.score.hidden = false;
+    student.gradeScore.textContent = scoreText;
+    student.gradeScore.hidden = false;
     alignComparisonRows();
     return edit;
   }
@@ -812,6 +827,7 @@ const openPeriodPreview = (() => {
     scoreLabel.append(score);
 
     const feedbackLabel = document.createElement('label');
+    feedbackLabel.className = 'inspection-assessment-feedback';
     feedbackLabel.textContent = '교사 피드백';
     const feedback = document.createElement('textarea');
     feedback.required = true;
