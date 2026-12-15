@@ -74,7 +74,7 @@
 .inspection-assessment-form input,.inspection-assessment-form textarea{width:100%;padding:7px;border:1px solid #ddd1e2;border-radius:8px}
 .inspection-assessment-form textarea{min-height:110px;resize:vertical}
 .inspection-assessment-revise{margin-top:8px}
-.inspection-grade-controls{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+.inspection-menu-body > .inspection-actions{justify-content:flex-end}
 .inspection-pane{container-type:inline-size;min-width:0;overflow:auto;background:#fff}
 .exemplar-pane{border-right:1px solid #e7dceb}
 .exemplar-pane:not([hidden]){display:flex;flex-direction:column;overflow:hidden;animation:inspection-slide-in .22s ease-out}
@@ -206,11 +206,12 @@
       <div class="inspection-sticky-menu" id="gradingMenu">
       <header><h2 id="inspectionGradingTitle">노트 검사</h2><button type="button" id="closeInspectionGrading" aria-label="노트 검사 패널 닫기">×</button></header>
       <div class="inspection-menu-body">
-        <div class="inspection-grade-controls">
-          <label class="inspection-select-all"><input type="checkbox" id="selectAllGradingStudents" disabled> 제출 학생 전체 선택</label>
+        <div class="inspection-actions">
           <button type="button" class="period-search" id="runSelectedGrading" disabled>선택 학생 검사</button>
         </div>
-        <p id="gradingStatus" role="status"></p>
+        <p id="gradingSummary" role="status">검사한 노트 0장, 검사 실패 0장</p>
+        <label class="inspection-select-all"><input type="checkbox" id="selectAllGradingStudents" disabled> 제출 학생 전체 선택</label>
+        <p id="gradingStatus" role="status" hidden></p>
       </div>
       </div>
       <div class="inspection-body inspection-list-body">
@@ -299,6 +300,7 @@ const openPeriodPreview = (() => {
   const closeGrade = document.getElementById('closeInspectionGrading');
   const gradeAll = document.getElementById('selectAllGradingStudents');
   const runGrading = document.getElementById('runSelectedGrading');
+  const gradingSummary = document.getElementById('gradingSummary');
   const gradingStatus = document.getElementById('gradingStatus');
   const gradingResults = document.getElementById('gradingResults');
   const exemplarPane = document.getElementById('exemplarPane');
@@ -727,8 +729,25 @@ const openPeriodPreview = (() => {
     }
   }
 
+  function updateGradingSummary() {
+    let inspected = 0;
+    let zeroScore = 0;
+    for (const student of studentCards.values()) {
+      if (!student.assessment) continue;
+      inspected += student.pages.length;
+      if (student.assessment.score === 0) zeroScore += student.pages.length;
+    }
+    gradingSummary.textContent = `검사한 노트 ${inspected}장, 검사 실패 ${zeroScore}장`;
+  }
+
+  function setGradingStatus(message) {
+    gradingStatus.textContent = message;
+    gradingStatus.hidden = !message;
+  }
+
   function showAssessment(studentId, student, result) {
     student.assessment = result;
+    updateGradingSummary();
     const scoreText = `${result.score} / 10점`;
     const feedback = document.createElement('section');
     feedback.className = 'inspection-text';
@@ -825,7 +844,7 @@ const openPeriodPreview = (() => {
           feedback: feedback.value,
           assessment_revision: result.assessment_revision,
         });
-        gradingStatus.textContent = '점수와 피드백을 저장했습니다.';
+        setGradingStatus('점수와 피드백을 저장했습니다.');
         finish(updated);
       } catch (error) {
         message.textContent = error.message;
@@ -871,7 +890,7 @@ const openPeriodPreview = (() => {
     let failed = 0;
     try {
       for (const [studentId, student] of selected) {
-        gradingStatus.textContent = `노트 검사 ${completed + failed + 1} / ${selected.length}명 처리 중`;
+        setGradingStatus(`노트 검사 ${completed + failed + 1} / ${selected.length}명 처리 중`);
         try {
           const result = await request(null, 'grade_student', {
             student_id: studentId,
@@ -891,7 +910,7 @@ const openPeriodPreview = (() => {
         }
         alignComparisonRows();
       }
-      gradingStatus.textContent = `노트 검사 완료 ${completed}명 · 실패 ${failed}명`;
+      setGradingStatus(failed ? `처리 오류 ${failed}명 · 학생별 오류 내용을 확인해 주세요.` : '');
     } finally {
       for (const [, student] of selected) student.gradeCheckbox.checked = false;
       grading = false;
