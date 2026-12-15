@@ -11,30 +11,62 @@
 .archive-back{display:inline-flex;align-items:center;min-height:42px;padding:7px 12px;border:1px solid #d9cedd;border-radius:10px;background:#fff;color:#713985;font-size:1rem;font-weight:800;text-decoration:none}.archive-back:hover{background:#f7eef9;color:#613070}.archive-head .text-secondary.small{font-size:.95rem}.archive-actions .btn{min-height:42px;font-size:.95rem}.archive-zoom-actions button{min-height:42px;font-size:.95rem}
 .archive-stage.has-ocr{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:16px}
 .archive-stage.has-ocr .archive-side{display:none}
-.archive-ocr{min-width:0;padding:16px;border:1px solid #e4dbe7;border-radius:14px;background:#fff}
-.archive-ocr h3{font-size:1.05rem;margin:0 0 10px}
-.archive-ocr pre,.archive-ocr textarea{width:100%;font:inherit;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
-.archive-ocr pre{max-height:calc(100dvh - 260px);overflow:auto}
-.archive-ocr textarea{box-sizing:border-box;height:var(--notebook-image-height,45vh);overflow-y:auto;resize:none}
-@media(max-width:600px){.archive-stage.has-ocr{grid-template-columns:minmax(0,1fr)}.archive-ocr pre{max-height:none}}
+.archive-ocr{box-sizing:border-box;min-width:0;min-height:0;height:var(--notebook-image-height,60vh);display:grid;grid-template-rows:minmax(0,7fr) minmax(0,3fr);gap:8px}
+.archive-ocr-text,.archive-feedback{min-height:0;padding:12px;border:1px solid #e4dbe7;border-radius:14px;background:#fff}
+.archive-ocr-text{display:flex;flex-direction:column;gap:6px}
+.archive-ocr h3,.archive-model-overlay h3{font-size:1.05rem;margin:0}
+.archive-ocr pre,.archive-ocr textarea,.archive-model-text{width:100%;min-height:0;margin:0;font:inherit;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
+.archive-ocr pre,.archive-model-text{overflow:auto}
+.archive-ocr-text > pre,.archive-ocr-text form,.archive-ocr textarea{flex:1}
+.archive-ocr-text form:not([hidden]){display:flex;flex-direction:column;min-height:0;gap:6px}
+.archive-ocr textarea{resize:none}
+.archive-ocr-controls{display:flex;gap:6px;flex-wrap:wrap;flex-shrink:0}
+.archive-feedback{display:flex;flex-direction:column;gap:6px}
+.archive-feedback h3 span{margin-left:6px;color:#70427d}
+.archive-model-overlay{position:absolute;inset:0;z-index:5;display:flex;flex-direction:column;gap:8px;padding:12px;background:#fff;cursor:default;text-align:left}
+.archive-model-overlay[hidden]{display:none}
+.archive-model-overlay header{display:flex;justify-content:space-between;align-items:center;gap:6px}
+.archive-model-text{flex:1;touch-action:pan-y}
+.archive-current:has(.archive-model-overlay:not([hidden])){touch-action:auto}
+@media(max-width:600px){.archive-stage.has-ocr{grid-template-columns:minmax(0,1fr)}.archive-ocr{height:max(440px,var(--notebook-image-height,60vh))}}
 </style>
 <div class="container-fluid px-3 px-xl-4 py-3"><div class="archive-shell">
  <header class="archive-head"><div><a href="{% url 'student_course_notebook' notebook.id %}{% if page.section_id %}?section={{ page.section_id }}#sectionNotes{% else %}?section=general#sectionNotes{% endif %}" class="archive-back"><i class="bi bi-arrow-left me-1"></i>이 단원 노트로</a><h2 class="fw-bold mb-1 mt-2">{{ page.memo|default:'노트 아카이브' }}</h2><div class="text-secondary small">{{ notebook.subject }} · {% if page.section %}{{ page.section.title }} · {% endif %}{% if page.note_date %}{{ page.note_date|date:'Y.m.d' }} · {% endif %}총 {{ page_count }}장</div></div><div class="archive-actions"><span class="archive-note"><i class="bi bi-aspect-ratio me-1"></i>원본을 보존하고 A4 비율로 자동 정리합니다.</span><a class="btn btn-outline-primary" href="{% url 'student_course_notebook_page_edit' page.id %}"><i class="bi bi-pencil-square me-1"></i>수정</a><a class="btn btn-outline-primary" href="{% url 'course_notebook_archive_pdf' notebook.id %}"><i class="bi bi-file-earmark-pdf me-1"></i>전체 PDF 다운로드</a></div></header>
- <div class="archive-stage{% if page.ocr_raw_text or page.ocr_corrected_text %} has-ocr{% endif %}">{% csrf_token %}
+ <div class="archive-stage{% if page.ocr_raw_text or page.ocr_corrected_text or model_note or assessment %} has-ocr{% endif %}">{% csrf_token %}
   {% if previous_page %}<a class="archive-page archive-side prev" href="{% url 'student_course_notebook_page' previous_page.id %}" aria-label="이전 페이지" {% if not previous_page.processed_image or previous_page.processing_version != 2 %}data-process-url="{% url 'course_notebook_page_archive_process' previous_page.id %}"{% endif %}><img src="{% if previous_page.processed_image %}{{ previous_page.processed_image.url }}{% else %}{{ previous_page.image.url }}{% endif %}" alt="이전 노트"><span class="page-chip">이전</span></a>{% else %}<div class="archive-page archive-side archive-placeholder"><i class="bi bi-chevron-left fs-3"></i></div>{% endif %}
-<div class="archive-page archive-current" id="archiveViewport"><img id="archiveCurrentImage" src="{% if page.processed_image %}{{ page.processed_image.url }}{% else %}{{ page.image.url }}{% endif %}" alt="현재 노트 페이지"><div class="processing-cover" id="archiveProcessing" {% if page.processed_image and page.processing_version == 2 %}hidden{% endif %}><span class="spinner-border" role="status"></span><span>A4 문서로 정리하고 있습니다</span></div><span class="page-chip">{{ current_number }} / {{ page_count }}</span></div>
-  {% if page.ocr_raw_text or page.ocr_corrected_text %}
+<div class="archive-page archive-current" id="archiveViewport"><img id="archiveCurrentImage" src="{% if page.processed_image %}{{ page.processed_image.url }}{% else %}{{ page.image.url }}{% endif %}" alt="현재 노트 페이지"><div class="processing-cover" id="archiveProcessing" {% if page.processed_image and page.processing_version == 2 %}hidden{% endif %}><span class="spinner-border" role="status"></span><span>A4 문서로 정리하고 있습니다</span></div><span class="page-chip">{{ current_number }} / {{ page_count }}</span>
+{% if model_note %}
+  <section id="archiveModelOverlay" class="archive-model-overlay" aria-labelledby="archiveModelHeading" hidden>
+    <header><h3 id="archiveModelHeading">모범 노트</h3><button type="button" class="btn btn-outline-secondary btn-sm" id="closeArchiveModel">닫기</button></header>
+    <pre class="archive-model-text" id="archiveModelText" tabindex="0">{{ model_note.text }}</pre>
+  </section>
+{% endif %}
+</div>
+  {% if page.ocr_raw_text or page.ocr_corrected_text or model_note or assessment %}
   <section class="archive-ocr" aria-labelledby="archiveOcrHeading">
-    <h3 id="archiveOcrHeading">변환된 노트 텍스트</h3>
-    <pre id="archiveOcrText">{{ page.ocr_corrected_text|default:page.ocr_raw_text }}</pre>
-    <button type="button" class="btn btn-outline-primary" id="editArchiveOcr">텍스트 수정</button>
-    <form id="archiveOcrForm" action="{% url 'course_notebook_page_text_update' page.id %}" method="post" hidden>
-      <label for="archiveOcrInput" class="visually-hidden">노트 텍스트</label>
-      <textarea class="form-control mb-2" id="archiveOcrInput" maxlength="100000" required></textarea>
-      <button class="btn btn-primary" type="submit">저장</button>
-      <button class="btn btn-outline-secondary" id="cancelArchiveOcr" type="button">취소</button>
-    </form>
-    <p class="mt-2 mb-0" id="archiveOcrStatus" role="status"></p>
+    <div class="archive-ocr-text">
+      <h3 id="archiveOcrHeading">변환된 노트 텍스트</h3>
+      <pre id="archiveOcrText" tabindex="0">{{ page.ocr_corrected_text|default:page.ocr_raw_text|default:"저장된 변환 텍스트가 없습니다." }}</pre>
+      {% if page.ocr_raw_text or page.ocr_corrected_text %}
+      <form id="archiveOcrForm" action="{% url 'course_notebook_page_text_update' page.id %}" method="post" hidden>
+        <label for="archiveOcrInput" class="visually-hidden">노트 텍스트</label>
+        <textarea class="form-control" id="archiveOcrInput" maxlength="100000" required></textarea>
+        <div class="archive-ocr-controls">
+          <button class="btn btn-primary" type="submit">저장</button>
+          <button class="btn btn-outline-secondary" id="cancelArchiveOcr" type="button">취소</button>
+        </div>
+      </form>
+      <p class="m-0" id="archiveOcrStatus" role="status"></p>
+      {% endif %}
+      <div class="archive-ocr-controls">
+        {% if model_note %}<button type="button" class="btn btn-outline-primary" id="toggleArchiveModel" aria-controls="archiveModelOverlay" aria-expanded="false">모범 노트 보기</button>{% endif %}
+        {% if page.ocr_raw_text or page.ocr_corrected_text %}<button type="button" class="btn btn-outline-primary" id="editArchiveOcr">텍스트 수정</button>{% endif %}
+      </div>
+    </div>
+    <div class="archive-feedback">
+      <h3>교사 피드백{% if assessment %}<span>{{ assessment_score|floatformat:"-1" }} / 10점</span>{% endif %}</h3>
+      {% if assessment %}<pre tabindex="0">{{ assessment.feedback }}</pre>{% else %}<p class="mb-0">등록된 점수와 피드백이 없습니다.</p>{% endif %}
+    </div>
   </section>
   {% endif %}
   {% if next_page %}<a class="archive-page archive-side next" href="{% url 'student_course_notebook_page' next_page.id %}" aria-label="다음 페이지" {% if not next_page.processed_image or next_page.processing_version != 2 %}data-process-url="{% url 'course_notebook_page_archive_process' next_page.id %}"{% endif %}><img src="{% if next_page.processed_image %}{{ next_page.processed_image.url }}{% else %}{{ next_page.image.url }}{% endif %}" alt="다음 노트"><span class="page-chip">다음</span></a>{% else %}<div class="archive-page archive-side archive-placeholder"><i class="bi bi-chevron-right fs-3"></i></div>{% endif %}
@@ -47,6 +79,43 @@
 (function(){
  const cover=document.getElementById('archiveProcessing'),csrf=document.querySelector('[name=csrfmiddlewaretoken]').value;
  const viewport=document.getElementById('archiveViewport'),image=document.getElementById('archiveCurrentImage');
+ const review = document.querySelector('.archive-ocr');
+ if (review) {
+   const syncReviewHeight = () => review.style.setProperty('--notebook-image-height', `${viewport.offsetHeight}px`);
+   syncReviewHeight();
+   if (window.ResizeObserver) new ResizeObserver(syncReviewHeight).observe(viewport);
+   else window.addEventListener('resize', syncReviewHeight);
+ }
+
+ const modelToggle = document.getElementById('toggleArchiveModel');
+ if (modelToggle) {
+   const overlay = document.getElementById('archiveModelOverlay');
+   const closeModel = document.getElementById('closeArchiveModel');
+   const modelText = document.getElementById('archiveModelText');
+   const raw = modelText.textContent;
+   const formatted = document.createDocumentFragment();
+   let offset = 0;
+   for (const match of raw.matchAll(/\*\*([^*\r\n]+)\*\*/g)) {
+     formatted.append(raw.slice(offset, match.index));
+     const bold = document.createElement('strong');
+     bold.textContent = match[1];
+     formatted.append(bold);
+     offset = match.index + match[0].length;
+   }
+   formatted.append(raw.slice(offset));
+   modelText.replaceChildren(formatted);
+
+   function setModelOpen(open) {
+     overlay.hidden = !open;
+     modelToggle.setAttribute('aria-expanded', String(open));
+     (open ? closeModel : modelToggle).focus();
+   }
+   modelToggle.addEventListener('click', () => setModelOpen(overlay.hidden));
+   closeModel.addEventListener('click', () => setModelOpen(false));
+   overlay.addEventListener('keydown', event => {
+     if (event.key === 'Escape') setModelOpen(false);
+   });
+ }
  const ocrForm = document.getElementById('archiveOcrForm');
  if (ocrForm) {
    const text = document.getElementById('archiveOcrText');
@@ -55,20 +124,10 @@
    const cancel = document.getElementById('cancelArchiveOcr');
    const status = document.getElementById('archiveOcrStatus');
    const save = ocrForm.querySelector('[type="submit"]');
-   function syncEditorHeight() {
-     const height = viewport.getBoundingClientRect().height;
-     if (height > 0) input.style.setProperty('--notebook-image-height', `${height}px`);
-   }
-   if (window.ResizeObserver) {
-     new ResizeObserver(syncEditorHeight).observe(viewport);
-   } else {
-     window.addEventListener('resize', syncEditorHeight);
-   }
    function setEditing(editing) {
      text.hidden = editing;
      edit.hidden = editing;
      ocrForm.hidden = !editing;
-     if (editing) syncEditorHeight();
      (editing ? input : edit).focus();
    }
    edit.addEventListener('click', () => {
@@ -119,7 +178,7 @@
  document.getElementById('zoomOut').addEventListener('click',()=>setScale(scale-.5));
  document.getElementById('zoomReset').addEventListener('click',()=>{scale=1;renderZoom();});
  viewport.addEventListener('dblclick',()=>setScale(scale>1?1:2));
- viewport.addEventListener('pointerdown',event=>{if(event.target.closest('.processing-cover'))return;viewport.setPointerCapture(event.pointerId);pointers.set(event.pointerId,{x:event.clientX,y:event.clientY});if(pointers.size===2){const pair=[...pointers.values()];gesture={distance:distance(pair[0],pair[1]),center:midpoint(pair[0],pair[1]),scale,offsetX,offsetY};}});
+ viewport.addEventListener('pointerdown',event=>{if(event.target.closest('.processing-cover,.archive-model-overlay'))return;viewport.setPointerCapture(event.pointerId);pointers.set(event.pointerId,{x:event.clientX,y:event.clientY});if(pointers.size===2){const pair=[...pointers.values()];gesture={distance:distance(pair[0],pair[1]),center:midpoint(pair[0],pair[1]),scale,offsetX,offsetY};}});
  viewport.addEventListener('pointermove',event=>{if(!pointers.has(event.pointerId))return;const before=pointers.get(event.pointerId);pointers.set(event.pointerId,{x:event.clientX,y:event.clientY});if(pointers.size===2&&gesture){const pair=[...pointers.values()],center=midpoint(pair[0],pair[1]);scale=Math.max(1,Math.min(4,gesture.scale*distance(pair[0],pair[1])/Math.max(gesture.distance,1)));offsetX=gesture.offsetX+center.x-gesture.center.x;offsetY=gesture.offsetY+center.y-gesture.center.y;renderZoom();}else if(scale>1){offsetX+=event.clientX-before.x;offsetY+=event.clientY-before.y;viewport.classList.add('is-dragging');renderZoom();}});
  function finishPointer(event){pointers.delete(event.pointerId);gesture=null;viewport.classList.remove('is-dragging');}
  viewport.addEventListener('pointerup',finishPointer);viewport.addEventListener('pointercancel',finishPointer);

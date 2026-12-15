@@ -535,10 +535,12 @@ def _generate_period_exemplar(pages, scope):
         return _period_exemplar_response(saved_note)
 
     notes_by_student = {}
+    source_page_ids = []
     for page in pages.order_by('student_id', 'created_at', 'id'):
         text = _saved_inspection_text(page).strip()
         if text:
             notes_by_student.setdefault(page.student_id, []).append(text)
+            source_page_ids.append(page.pk)
     if not notes_by_student:
         return JsonResponse({'message': '변환에 성공한 노트가 한 장 이상 필요합니다.'}, status=409)
 
@@ -567,9 +569,11 @@ def _generate_period_exemplar(pages, scope):
     except (requests.RequestException, ValueError):
         claim.update(generation_started_at=None)
         return JsonResponse({'message': '모범 노트를 생성하지 못했습니다. 잠시 후 다시 시도해 주세요.'}, status=502)
-    saved = claim.update(text=text, revision=1, generation_started_at=None, updated_at=timezone.now())
-    if not saved:
-        return JsonResponse({'message': '모범 노트 상태가 변경됐습니다. 다시 조회해 주세요.'}, status=409)
+    with transaction.atomic():
+        saved = claim.update(text=text, revision=1, generation_started_at=None, updated_at=timezone.now())
+        if not saved:
+            return JsonResponse({'message': '모범 노트 상태가 변경됐습니다. 다시 조회해 주세요.'}, status=409)
+        note.source_pages.add(*CourseNotebookPage.objects.filter(pk__in=source_page_ids))
     note.text = text
     note.revision = 1
     return _period_exemplar_response(note, saved=False)
@@ -1694,6 +1698,27 @@ def _student_notebook_page(user, page_id):
     )
 
 
+def _student_notebook_review(page):
+    note_date = page.note_date or timezone.localdate(page.created_at)
+    exemplars = CourseNotebookExemplar.objects.filter(
+        teacher_id=page.notebook.teacher_id, subject=page.notebook.subject,
+        note_date=note_date, revision__gt=0,
+    )
+    # Existing results predate page linkage. Only use an unambiguous result for this student.
+    assessments = CourseNotebookAssessment.objects.filter(
+        exemplar__in=exemplars, student_id=page.student_id,
+    ).select_related('exemplar')
+    linked = list(assessments.filter(exemplar__source_pages=page)[:2])
+    if len(linked) == 1:
+        return linked[0].exemplar, linked[0]
+    if not linked:
+        legacy = list(assessments.filter(exemplar__source_pages__isnull=True)[:2])
+        if len(legacy) == 1:
+            return legacy[0].exemplar, legacy[0]
+    models = list(exemplars.filter(source_pages=page).order_by('-updated_at', '-id')[:2])
+    return (models[0] if len(models) == 1 else None), None
+
+
 @login_required
 @require_http_methods(['GET'])
 @_redirect_missing_student_notebook
@@ -1713,10 +1738,14 @@ def student_course_notebook_page(request, page_id):
         uploaded_count = 0
     if not 1 <= uploaded_count <= 30:
         uploaded_count = 0
+    exemplar, assessment = _student_notebook_review(page)
     return render(request, 'activities/student_course_notebook_page.html', {
         'page': page,
         'notebook': page.notebook,
         'archive_pages': archive_pages,
+        'model_note': exemplar,
+        'assessment': assessment,
+        'assessment_score': assessment.score_half_points / 2 if assessment else None,
         'current_number': current_index + 1,
         'page_count': len(archive_pages),
         'previous_page': archive_pages[current_index - 1] if current_index else None,

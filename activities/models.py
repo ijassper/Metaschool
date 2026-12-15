@@ -1104,6 +1104,7 @@ class CourseNotebookExemplar(models.Model):
     """A teacher's model lesson note for one date, subject and audience filter."""
 
     teacher = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    source_pages = models.ManyToManyField('CourseNotebookPage', related_name='model_notes', blank=True)
     note_date = models.DateField()
     subject = models.CharField(max_length=100)
     audience_key = models.CharField(max_length=64)

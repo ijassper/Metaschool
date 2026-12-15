@@ -18,7 +18,7 @@ from PIL import Image
 from accounts.models import CustomUser, Student
 
 from .models import (
-    Activity, CourseNotebook, CourseNotebookMaterial, CourseNotebookPage,
+    Activity, CourseNotebook, CourseNotebookAssessment, CourseNotebookExemplar, CourseNotebookMaterial, CourseNotebookPage,
     CourseNotebookSection, CourseNotebookStickyNote,
 )
 from .views.course_notebook_views import _parse_notebook_date, parse_section_outline
@@ -1285,6 +1285,41 @@ class CourseNotebookStudentUploadTests(TestCase):
             notebook=self.notebook, title='고조선', depth=0, position=0,
         )
         self.client.force_login(self.student_user)
+
+    def test_student_reader_shows_linked_exemplar_and_own_legacy_feedback(self):
+        note_date = date(2026, 11, 2)
+        page = CourseNotebookPage.objects.create(
+            notebook=self.notebook, student=self.student, section=self.section,
+            image='course_notebooks/review.jpg', note_date=note_date, ocr_raw_text='변환 텍스트',
+        )
+        url = reverse('student_course_notebook_page', args=[page.pk])
+        exemplar = CourseNotebookExemplar.objects.create(
+            teacher=self.teacher, subject=self.notebook.subject, note_date=note_date,
+            audience_key='legacy', text='**수업 요점**', revision=1,
+        )
+        peer = Student.objects.create(teacher=self.teacher, grade=2, class_no=6, number=2, name='다른 학생')
+        CourseNotebookAssessment.objects.create(
+            exemplar=exemplar, student=peer, score_half_points=16, feedback='다른 학생 피드백',
+            exemplar_revision=1,
+        )
+        response = self.client.get(url)
+        self.assertNotContains(response, '모범 노트 보기')
+        self.assertNotContains(response, '다른 학생 피드백')
+        CourseNotebookAssessment.objects.create(
+            exemplar=exemplar, student=self.student, score_half_points=0, feedback='본인 피드백',
+            exemplar_revision=1,
+        )
+        response = self.client.get(url)
+        self.assertContains(response, '본인 피드백')
+        self.assertNotContains(response, '다른 학생 피드백')
+        self.assertContains(response, '0 / 10점')
+        self.assertContains(response, '모범 노트 보기')
+
+        exemplar.assessments.filter(student=self.student).delete()
+        exemplar.source_pages.add(page)
+        response = self.client.get(url)
+        self.assertContains(response, '모범 노트 보기')
+        self.assertNotContains(response, '본인 피드백')
 
     def test_student_can_review_and_save_corrected_ocr_text(self):
         page = CourseNotebookPage.objects.create(
