@@ -57,6 +57,14 @@
 .inspection-grading .inspection-text{margin-top:8px}
 .inspection-primary,.inspection-grading{scrollbar-gutter:stable}
 .inspection-grading-open .inspection-primary,.inspection-grading-open .inspection-grading{overflow-anchor:none}
+/* Keep the comparison scrollable while leaving the outer grading scrollbar visible. */
+.inspection-grading-open .inspection-primary,
+.inspection-grading-open .inspection-primary .inspection-text pre,
+.inspection-grading-open .inspection-grading .inspection-text pre{scrollbar-width:none}
+.inspection-grading-open .inspection-primary::-webkit-scrollbar,
+.inspection-grading-open .inspection-primary .inspection-text pre::-webkit-scrollbar,
+.inspection-grading-open .inspection-grading .inspection-text pre::-webkit-scrollbar{display:none}
+
 .inspection-sticky-menu{position:sticky;top:0;z-index:2;background:#fff}
 .inspection-sticky-menu .inspection-menu-body{padding:12px 20px 8px}
 .inspection-menu-body > p{margin:8px 0}
@@ -97,7 +105,6 @@
 .inspection-dialog h2{font-size:1.2rem;margin:0;font-weight:850}
 .inspection-dialog header button{border:1px solid #ddd1e2;border-radius:9px;background:white;color:#743987;padding:5px 12px;font-size:1.2rem}
 .inspection-body{padding:16px 20px 24px}
-.inspection-workflow{display:grid;gap:8px;padding:14px;background:#faf7fb;border:1px solid #e7dceb;border-radius:12px}
 .inspection-dialog p{margin:0;color:#684f70}
 .inspection-body > p{margin:10px 0}
 .inspection-group{margin-top:14px;padding:10px;background:#f4edf6;border-radius:12px}
@@ -181,14 +188,12 @@
     <div class="inspection-sticky-menu" id="conversionMenu">
     <header><h2 id="inspectionTitle">텍스트 변환</h2><button type="button" id="closeNotebookInspection" aria-label="닫기">×</button></header>
     <div class="inspection-menu-body">
-      <section class="inspection-workflow" aria-label="노트 검사 작업">
-        {% csrf_token %}
-        <div class="inspection-actions">
+      {% csrf_token %}
+      <div class="inspection-actions" role="group" aria-label="노트 검사 작업">
           <button type="button" class="period-search" id="runNotebookInspection" disabled>텍스트 변환 시작</button>
           <button type="button" class="period-search" id="openExemplar" aria-controls="exemplarPane" aria-expanded="false" disabled>모범 노트 제작</button>
           <button type="button" class="period-search" id="gradeNotebookInspection" aria-controls="inspectionGrading" aria-expanded="false" disabled>노트 검사 시작</button>
-        </div>
-      </section>
+      </div>
       <p id="inspectionStatus" role="status"></p>
       <label class="inspection-select-all"><input type="checkbox" id="selectAllInspectionStudents" disabled> 제출 학생 전체 선택</label>
     </div>
