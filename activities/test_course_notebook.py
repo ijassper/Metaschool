@@ -1315,6 +1315,22 @@ class CourseNotebookStudentUploadTests(TestCase):
         self.assertContains(response, '0 / 10점')
         self.assertContains(response, '모범 노트 보기')
 
+        another = CourseNotebookExemplar.objects.create(
+            teacher=self.teacher, subject=self.notebook.subject, note_date=note_date,
+            audience_key='another-class-filter', text='최근 모범 노트', revision=1,
+        )
+        CourseNotebookAssessment.objects.create(
+            exemplar=another, student=self.student, score_half_points=18, feedback='최근 본인 피드백',
+            exemplar_revision=1,
+        )
+        response = self.client.get(url)
+        self.assertContains(response, '최근 본인 피드백')
+        self.assertContains(response, '최근 모범 노트')
+        another.source_pages.add(page)
+        response = self.client.get(url)
+        self.assertContains(response, '최근 본인 피드백')
+        another.delete()
+
         exemplar.assessments.filter(student=self.student).delete()
         exemplar.source_pages.add(page)
         response = self.client.get(url)

@@ -1704,19 +1704,27 @@ def _student_notebook_review(page):
         teacher_id=page.notebook.teacher_id, subject=page.notebook.subject,
         note_date=note_date, revision__gt=0,
     )
-    # Existing results predate page linkage. Only use an unambiguous result for this student.
     assessments = CourseNotebookAssessment.objects.filter(
         exemplar__in=exemplars, student_id=page.student_id,
-    ).select_related('exemplar')
-    linked = list(assessments.filter(exemplar__source_pages=page)[:2])
-    if len(linked) == 1:
-        return linked[0].exemplar, linked[0]
-    if not linked:
-        legacy = list(assessments.filter(exemplar__source_pages__isnull=True)[:2])
-        if len(legacy) == 1:
-            return legacy[0].exemplar, legacy[0]
-    models = list(exemplars.filter(source_pages=page).order_by('-updated_at', '-id')[:2])
-    return (models[0] if len(models) == 1 else None), None
+    ).select_related('exemplar').order_by('-updated_at', '-id')
+    linked = assessments.filter(exemplar__source_pages=page).first()
+    if linked:
+        return linked.exemplar, linked
+
+    linked_model = exemplars.filter(source_pages=page).order_by('-updated_at', '-id').first()
+    legacy = assessments.filter(exemplar__source_pages__isnull=True).first()
+    if legacy:
+        # Older assessments describe a student and lesson date, without source page IDs.
+        # They can be attributed if the student's uploads that day share one notebook and unit.
+        other_unit_exists = CourseNotebookPage.objects.filter(
+            student_id=page.student_id,
+            notebook__teacher_id=page.notebook.teacher_id, notebook__subject=page.notebook.subject,
+        ).filter(
+            Q(note_date=note_date) | Q(note_date__isnull=True, created_at__date=note_date),
+        ).exclude(notebook_id=page.notebook_id, section_id=page.section_id).exists()
+        if not other_unit_exists:
+            return legacy.exemplar, legacy
+    return linked_model, None
 
 
 @login_required
