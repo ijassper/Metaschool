@@ -136,14 +136,16 @@ def correct_notebook_image(data):
 
 def ensure_archive_image(page):
     """PDF/책장 UI용 A4 보정 이미지를 만들고 원본과 별도로 보존한다."""
+    if page.processed_image and page.processing_version == PROCESSING_VERSION:
+        try:
+            with page.processed_image.open('rb') as archive:
+                with Image.open(archive) as image:
+                    image.load()
+            return page
+        except (OSError, ValueError, Image.DecompressionBombError):
+            pass
     original = _read_original(page)
     source_hash = hashlib.sha256(original).hexdigest()
-    if (
-        page.processed_image
-        and page.source_hash == source_hash
-        and page.processing_version == PROCESSING_VERSION
-    ):
-        return page
     corrected = correct_notebook_image(original)
     if page.processed_image and not _processed_is_original(page):
         page.processed_image.delete(save=False)

@@ -1383,6 +1383,25 @@ class CourseNotebookStudentUploadTests(TestCase):
             self.assertNotEqual(page.processed_image.name, original_name)
             self.assertTrue(page.processed_image.storage.exists(page.processed_image.name))
 
+    def test_student_reader_and_pdf_use_current_archive_without_original(self):
+        image = Image.new('RGB', (80, 100), 'white')
+        buffer = io.BytesIO()
+        image.save(buffer, format='JPEG')
+        with override_settings(STORAGES={'default': {'BACKEND': 'django.core.files.storage.InMemoryStorage'}}):
+            page = CourseNotebookPage.objects.create(
+                notebook=self.notebook, student=self.student, section=self.section,
+                image='course_notebooks/missing-original.jpg',
+                processed_image=SimpleUploadedFile('existing.jpg', buffer.getvalue(), content_type='image/jpeg'),
+                processing_version=2,
+            )
+            reader = self.client.get(reverse('student_course_notebook_page', args=[page.pk]))
+            self.assertContains(reader, page.processed_image.url)
+            with patch('activities.course_notebook_processing._read_original') as read_original:
+                pdf = self.client.get(reverse('course_notebook_archive_pdf', args=[self.notebook.pk]))
+                self.assertEqual(pdf.status_code, 200)
+                self.assertTrue(b''.join(pdf.streaming_content).startswith(b'%PDF'))
+                read_original.assert_not_called()
+
     def test_identical_existing_archive_is_deduplicated_only_when_applied(self):
         image = Image.new('RGB', (80, 100), 'white')
         buffer = io.BytesIO()
