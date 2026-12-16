@@ -121,6 +121,10 @@
 .inspection-cards > .period-missing{grid-column:1/-1;min-height:40px}
 .inspection-student-head:has(.inspection-score:not([hidden])){display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:8px}
 .inspection-student-head .inspection-score{justify-self:center;padding:3px 10px;border:1px solid #e7daeb;border-radius:999px;background:#fff;color:#674078;font-size:.85rem;font-weight:800;white-space:nowrap}
+.inspection-grading .inspection-student-head:has(.inspection-score:not([hidden])){grid-template-columns:minmax(0,1fr) auto}
+.inspection-grading .inspection-student-choice{min-width:0}
+.inspection-grading .inspection-student-choice label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.inspection-grading .inspection-score{justify-self:end}
 .inspection-group h3{font-size:1rem;margin:0}
 .inspection-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(115px,1fr));gap:8px}
 .inspection-card{min-width:0;padding:6px;background:#fff;border:1px solid #e7daeb;border-radius:9px}
@@ -214,7 +218,8 @@
       <header><h2 id="inspectionGradingTitle">노트 검사</h2><button type="button" id="closeInspectionGrading" aria-label="노트 검사 패널 닫기">×</button></header>
       <div class="inspection-menu-body">
         <div class="inspection-actions">
-          <button type="button" class="period-search" id="runSelectedGrading" disabled>선택 학생 검사</button>
+          <button type="button" class="period-search" id="distributeNotebookFeedback" disabled>학생에게 배부</button>
+          <button type="button" class="period-search" id="runSelectedGrading" disabled>선택 학생 다시 검사</button>
         </div>
         <p id="gradingSummary" role="status">검사 완료 0명, 검사 실패 0명</p>
         <label class="inspection-select-all"><input type="checkbox" id="selectAllGradingStudents" disabled> 제출 학생 전체 선택</label>
@@ -308,6 +313,7 @@ const openPeriodPreview = (() => {
   const closeGrade = document.getElementById('closeInspectionGrading');
   const gradeAll = document.getElementById('selectAllGradingStudents');
   const runGrading = document.getElementById('runSelectedGrading');
+  const distribute = document.getElementById('distributeNotebookFeedback');
   const gradingSummary = document.getElementById('gradingSummary');
   const gradingStatus = document.getElementById('gradingStatus');
   const gradingResults = document.getElementById('gradingResults');
@@ -421,6 +427,7 @@ const openPeriodPreview = (() => {
     gradeAll.disabled = gradeBusy || !selectable.length;
     gradeAll.checked = selectable.length > 0 && selectedForGrading.length === selectable.length;
     runGrading.disabled = gradeBusy || !selectedForGrading.length;
+    distribute.disabled = gradeBusy || !selectedForGrading.some(student => student.assessment && !student.assessment.distributed);
     for (const student of studentCards.values()) {
       student.gradeCheckbox.disabled = gradeBusy || !student.pages.length;
       const edit = student.gradeResult.querySelector('.inspection-assessment-revise');
@@ -677,6 +684,7 @@ const openPeriodPreview = (() => {
       const gradeLabel = document.createElement('label');
       gradeLabel.htmlFor = gradeCheckbox.id;
       gradeLabel.textContent = label;
+      gradeLabel.title = label;
       gradeHeading.append(gradeCheckbox, gradeLabel);
       const gradeResult = document.createElement('div');
       gradeResult.className = 'inspection-grade-result';
@@ -818,9 +826,11 @@ const openPeriodPreview = (() => {
     const title = document.createElement('h4');
     title.className = 'inspection-assessment-title';
     title.textContent = '교사 피드백';
+    const distribution = document.createElement('small');
+    distribution.textContent = result.distributed ? '배부 완료' : '현재 결과 미배부';
     const content = document.createElement('pre');
     content.textContent = result.feedback;
-    feedback.append(title, content);
+    feedback.append(title, distribution, content);
     if (result.stale) {
       const basis = document.createElement('p');
       basis.textContent = '이전 모범 노트 기준';
@@ -945,6 +955,25 @@ const openPeriodPreview = (() => {
       if (student.pages.length) student.gradeCheckbox.checked = gradeAll.checked;
     }
     updateStep();
+  });
+
+  distribute.addEventListener('click', async () => {
+    if (distribute.disabled) return;
+    const selected = [...studentCards].filter(([, student]) =>
+      student.gradeCheckbox.checked && student.assessment && !student.assessment.distributed);
+    const revisions = Object.fromEntries(selected.map(([id, student]) => [id, student.assessment.assessment_revision]));
+    grading = true;
+    updateStep();
+    try {
+      const result = await request(null, 'distribute_assessments', {revisions: JSON.stringify(revisions)});
+      for (const [id, student] of selected) showAssessment(id, student, {...student.assessment, distributed: true});
+      setGradingStatus(result.message);
+    } catch (error) {
+      setGradingStatus(error.message);
+    } finally {
+      grading = false;
+      updateStep();
+    }
   });
 
   runGrading.addEventListener('click', async () => {

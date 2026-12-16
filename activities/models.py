@@ -1129,6 +1129,7 @@ class CourseNotebookAssessment(models.Model):
     student = models.ForeignKey(Student, on_delete=models.CASCADE)
     score_half_points = models.PositiveSmallIntegerField()
     feedback = models.TextField()
+    distributed_result = models.JSONField(default=dict, blank=True)
     exemplar_revision = models.PositiveIntegerField()
     revision = models.PositiveIntegerField(default=1)
     updated_at = models.DateTimeField(auto_now=True)

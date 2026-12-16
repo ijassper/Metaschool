@@ -444,8 +444,39 @@ def _assessment_data(assessment, exemplar_revision):
         'feedback': assessment.feedback,
         'revision': exemplar_revision,
         'assessment_revision': assessment.revision,
+        'distributed': assessment.distributed_result.get('revision') == assessment.revision,
         'stale': assessment.exemplar_revision != exemplar_revision,
     }
+
+
+def _distribute_period_assessments(request, scope, students):
+    try:
+        revisions = json.loads(request.POST.get('revisions', ''))
+        if not isinstance(revisions, dict) or not revisions or any(
+            not re.fullmatch(r'[1-9][0-9]{0,18}', key)
+            or type(value) is not int or value < 1
+            for key, value in revisions.items()
+        ):
+            raise ValueError
+    except ValueError:
+        return JsonResponse({'message': '배부할 검사 결과를 선택해 주세요.'}, status=400)
+    with transaction.atomic():
+        exemplar = get_object_or_404(CourseNotebookExemplar.objects.select_for_update(), **scope, revision__gt=0)
+        assessments = list(exemplar.assessments.filter(
+            student_id__in=students.filter(pk__in=revisions).order_by().values('id'),
+        ))
+        if len(assessments) != len(revisions) or any(
+            assessment.revision != revisions[str(assessment.student_id)] for assessment in assessments
+        ):
+            return JsonResponse({'message': '검사 결과가 변경되었습니다. 다시 조회한 뒤 배부해 주세요.'}, status=409)
+        for assessment in assessments:
+            assessment.distributed_result = {
+                'revision': assessment.revision,
+                'score': assessment.score_half_points / 2,
+                'feedback': assessment.feedback,
+            }
+        CourseNotebookAssessment.objects.bulk_update(assessments, ['distributed_result'])
+    return JsonResponse({'message': f'{len(assessments)}명에게 피드백을 배부했습니다.'})
 
 
 def _save_period_assessment(request, scope, students):
@@ -631,7 +662,7 @@ def _period_exemplar_audience(options, targets, grade, class_no, search):
 def course_notebook_period_review(request):
     """Review every target student's notebooks for a selected note-date range."""
     today = timezone.localdate()
-    if request.method == 'POST' and request.POST.get('mode') not in {'period', 'exemplar', 'save_exemplar', 'grade_student', 'save_assessment'}:
+    if request.method == 'POST' and request.POST.get('mode') not in {'period', 'exemplar', 'save_exemplar', 'grade_student', 'save_assessment', 'distribute_assessments'}:
         return _period_notebook_inspection(request, today)
     start_value = request.GET.get('start_date', today.isoformat()).strip()
     end_value = request.GET.get('end_date', today.isoformat()).strip()
@@ -717,6 +748,8 @@ def course_notebook_period_review(request):
             return JsonResponse({'message': '제출 노트가 있는 날짜와 과목 한 가지씩을 조회해 주세요.'}, status=400)
         if mode == 'save_assessment':
             return _save_period_assessment(request, scope, students)
+        if mode == 'distribute_assessments':
+            return _distribute_period_assessments(request, scope, students)
         if mode == 'grade_student':
             return _grade_period_student(request, review_pages, scope)
         if mode == 'save_exemplar':
@@ -1706,7 +1739,7 @@ def _student_notebook_review(page):
     )
     assessments = CourseNotebookAssessment.objects.filter(
         exemplar__in=exemplars, student_id=page.student_id,
-    ).select_related('exemplar').order_by('-updated_at', '-id')
+    ).exclude(distributed_result={}).select_related('exemplar').order_by('-updated_at', '-id')
     linked = assessments.filter(exemplar__source_pages=page).first()
     if linked:
         return linked.exemplar, linked
@@ -1755,8 +1788,8 @@ def student_course_notebook_page(request, page_id):
         'from_overview': from_overview,
         'reader_query': '?from=overview' if from_overview else '',
         'model_note': exemplar,
-        'assessment': assessment,
-        'assessment_score': assessment.score_half_points / 2 if assessment else None,
+        'assessment': assessment.distributed_result if assessment else None,
+        'assessment_score': assessment.distributed_result['score'] if assessment else None,
         'current_number': current_index + 1,
         'page_count': len(archive_pages),
         'previous_page': archive_pages[current_index - 1] if current_index else None,

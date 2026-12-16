@@ -1173,7 +1173,7 @@ class CourseNotebookPeriodReviewTests(TestCase):
         result = self.client.post(url, student_request)
         self.assertEqual(result.json(), {
             'student_id': self.student.id, 'score': 9.0, 'feedback': '잘 정리했구나.',
-            'revision': 1, 'assessment_revision': 1, 'stale': False,
+            'revision': 1, 'assessment_revision': 1, 'stale': False, 'distributed': False,
         })
         self.assertEqual(self.client.post(url, {'mode': 'period'}).json()['assessments'], [result.json()])
         edit = {
@@ -1186,6 +1186,11 @@ class CourseNotebookPeriodReviewTests(TestCase):
                          (8.5, '교사가 수정한 피드백', 2))
         self.assertEqual(self.client.post(url, {'mode': 'period'}).json()['assessments'], [updated])
         self.assertEqual(self.client.post(url, edit).status_code, 409)
+        distribute = {'mode': 'distribute_assessments', 'revisions': json.dumps({self.student.id: 2})}
+        self.assertEqual(self.client.post(url, distribute).status_code, 200)
+        self.assertTrue(self.client.post(url, {'mode': 'period'}).json()['assessments'][0]['distributed'])
+        self.assertEqual(CourseNotebookAssessment.objects.get(student=self.student).distributed_result['feedback'],
+                         updated['feedback'])
         self.assertEqual(self.client.post(url, {**student_request, 'assessment_revision': 1}).status_code, 409)
         self.assertEqual(self.client.post(url + '&q=다른학생', {'mode': 'period'}).json().get('assessments', []), [])
         saved = self.client.post(url, {'mode': 'save_exemplar', 'revision': 1, 'text': '수정된 모범 노트'})
@@ -1305,12 +1310,17 @@ class CourseNotebookStudentUploadTests(TestCase):
         response = self.client.get(url)
         self.assertNotContains(response, '모범 노트 보기')
         self.assertNotContains(response, '다른 학생 피드백')
-        CourseNotebookAssessment.objects.create(
+        draft = CourseNotebookAssessment.objects.create(
             exemplar=exemplar, student=self.student, score_half_points=0, feedback='본인 피드백',
             exemplar_revision=1,
         )
+        self.assertNotContains(self.client.get(url), '본인 피드백')
+        draft.distributed_result = {'revision': 1, 'score': 0, 'feedback': '본인 피드백'}
+        draft.feedback = '미배부 수정본'
+        draft.save()
         response = self.client.get(url)
         self.assertContains(response, '본인 피드백')
+        self.assertNotContains(response, '미배부 수정본')
         self.assertNotContains(response, '다른 학생 피드백')
         self.assertContains(response, '0 / 10점')
         self.assertContains(response, '모범 노트 보기')
@@ -1321,7 +1331,7 @@ class CourseNotebookStudentUploadTests(TestCase):
         )
         CourseNotebookAssessment.objects.create(
             exemplar=another, student=self.student, score_half_points=18, feedback='최근 본인 피드백',
-            exemplar_revision=1,
+            exemplar_revision=1, distributed_result={'revision': 1, 'score': 9, 'feedback': '최근 본인 피드백'},
         )
         response = self.client.get(url)
         self.assertContains(response, '최근 본인 피드백')
