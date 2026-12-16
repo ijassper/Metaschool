@@ -752,7 +752,7 @@ const openPeriodPreview = (() => {
       page => page.ocr_failed && !page.text?.trim(),
     )).length;
     const converted = pages.filter(page => page.text?.trim()).length;
-    status.textContent = `조회한 노트 ${pages.length}장 · 변환 완료 ${converted}장 · 변환 실패 ${missing + errors}명 (미제출 ${missing}명, 변환 오류 ${errors}명)`;
+    status.textContent = `변환 완료 ${converted}장 · 변환 실패 ${missing + errors}명`;
     alignComparisonRows();
   }
 
@@ -768,7 +768,7 @@ const openPeriodPreview = (() => {
         aiErrors += 1;
       }
     }
-    gradingSummary.textContent = `검사 완료 ${inspected}명, 검사 실패 ${missing + aiErrors}명 (변환 텍스트 부족 ${missing}명, AI 오류 ${aiErrors}명)`;
+    gradingSummary.textContent = `검사 완료 ${inspected}명, 검사 실패 ${missing + aiErrors}명`;
     alignComparisonRows();
   }
 
