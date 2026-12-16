@@ -85,6 +85,7 @@
 .exemplar-pane:not([hidden]){display:flex;flex-direction:column;overflow:hidden;animation:inspection-slide-in .22s ease-out}
 .inspection-actions:not([hidden]){display:flex;gap:8px;flex-wrap:wrap}
 .inspection-actions .period-search{grid-column:auto}
+#refreshInspectionText{margin-inline-end:auto}
 .exemplar-pane > header{flex-shrink:0}
 .exemplar-pane > .inspection-body{display:flex;flex:1;flex-direction:column;min-height:0;gap:12px}
 .exemplar-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px}
@@ -195,6 +196,7 @@
     <div class="inspection-menu-body">
       {% csrf_token %}
       <div class="inspection-actions" role="group" aria-label="노트 검사 작업">
+          <button type="button" class="period-search" id="refreshInspectionText" aria-label="저장된 텍스트 새로고침" title="저장된 텍스트 새로고침" disabled><i class="bi bi-arrow-clockwise" aria-hidden="true"></i></button>
           <button type="button" class="period-search" id="runNotebookInspection" disabled>텍스트 변환 시작</button>
           <button type="button" class="period-search" id="openExemplar" aria-controls="exemplarPane" aria-expanded="false" disabled>모범 노트 제작</button>
           <button type="button" class="period-search" id="gradeNotebookInspection" aria-controls="inspectionGrading" aria-expanded="false" disabled>노트 검사 시작</button>
@@ -298,6 +300,7 @@ const openPeriodPreview = (() => {
   const panel = document.getElementById('notebookInspection');
   const filters = document.getElementById('periodFilters');
   const start = document.getElementById('runNotebookInspection');
+  const refresh = document.getElementById('refreshInspectionText');
   const status = document.getElementById('inspectionStatus');
   const exemplar = document.getElementById('openExemplar');
   const gradeStart = document.getElementById('gradeNotebookInspection');
@@ -401,7 +404,8 @@ const openPeriodPreview = (() => {
   singlePane.addEventListener('change', alignComparisonRows);
 
   function updateStep() {
-    const busy = converting || grading || generating;
+    const busy = loading || converting || grading || generating;
+    refresh.disabled = busy || savingExemplar || !pages.length || Boolean(activeAssessmentEditor);
     const selectable = [...studentCards.values()].filter(student => student.pages.length);
     const selected = selectable.filter(student => student.checkbox.checked);
     start.disabled = !selected.length || busy;
@@ -464,6 +468,34 @@ const openPeriodPreview = (() => {
     }
   });
   document.getElementById('closeNotebookInspection').addEventListener('click', () => panel.close());
+  refresh.addEventListener('click', async () => {
+    loading = true;
+    updateStep();
+    status.textContent = '저장된 텍스트를 불러오는 중…';
+    try {
+      const payload = await request();
+      const latestPages = new Map(payload.pages.map(page => [page.id, page]));
+      for (const page of pages) {
+        const latest = latestPages.get(page.id);
+        const pair = cards.get(page.id);
+        if (!latest || !pair || (latest.text === page.text && latest.ocr_failed === page.ocr_failed)) continue;
+        page.text = latest.text;
+        page.ocr_failed = latest.ocr_failed;
+        if (page.text?.trim() || page.ocr_failed) {
+          showConversionText(pair, page.text?.trim() ? page.text : '변환 실패 · 이 사진을 다시 변환할 수 있습니다.');
+        } else {
+          pair.querySelector('.inspection-text')?.remove();
+        }
+      }
+      results.classList.toggle('inspection-results-visible', pages.some(page => page.text?.trim() || page.ocr_failed));
+      updateConversionSummary();
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      loading = false;
+      updateStep();
+    }
+  });
   panel.addEventListener('click', event => {
     if (event.target === panel) panel.close();
   });
