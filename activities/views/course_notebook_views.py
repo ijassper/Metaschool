@@ -1747,10 +1747,13 @@ def student_course_notebook_page(request, page_id):
     if not 1 <= uploaded_count <= 30:
         uploaded_count = 0
     exemplar, assessment = _student_notebook_review(page)
+    from_overview = request.GET.get('from') == 'overview'
     return render(request, 'activities/student_course_notebook_page.html', {
         'page': page,
         'notebook': page.notebook,
         'archive_pages': archive_pages,
+        'from_overview': from_overview,
+        'reader_query': '?from=overview' if from_overview else '',
         'model_note': exemplar,
         'assessment': assessment,
         'assessment_score': assessment.score_half_points / 2 if assessment else None,
@@ -1769,8 +1772,12 @@ def student_course_notebook_page_edit(request, page_id):
     """학생이 자신이 제출한 노트 한 페이지를 수정하거나 삭제한다."""
     page = _student_notebook_page(request.user, page_id)
     detail_url = reverse('student_course_notebook_page', args=[page.id])
-    section_value = page.section_id or 'general'
-    deleted_url = f"{reverse('student_course_notebook', args=[page.notebook_id])}?section={section_value}#sectionNotes"
+    deleted_url = reverse('student_course_notebook', args=[page.notebook_id])
+    if request.GET.get('from') == 'overview':
+        detail_url += '?from=overview'
+    else:
+        section_value = page.section_id or 'general'
+        deleted_url += f'?section={section_value}#sectionNotes'
     return _edit_course_notebook_page(request, page, detail_url, deleted_url)
 
 
