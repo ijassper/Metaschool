@@ -2,19 +2,47 @@ name: Inspect aggregate exam requests
 on:
   push:
     branches: [codex/exam-submit-audit]
-permissions:
-  contents: read
+permissions: {}
 jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: Read file counts and sizes
-        env:
-          DEPLOY_HOST: ${{ secrets.HOST }}
-          DEPLOY_USER: ${{ secrets.USERNAME }}
-          SSHPASS: ${{ secrets.PASSWORD }}
-        run: |
-          set -euo pipefail
-          result=$(sshpass -e ssh -o StrictHostKeyChecking=yes -o HostKeyAlias=deployment-host -o UserKnownHostsFile="$PWD/.github/workflows/notebook-check-host.txt" -o HostKeyAlgorithms=+ssh-rsa -o PreferredAuthentications=password,keyboard-interactive -o ConnectTimeout=12 "$DEPLOY_USER@$DEPLOY_HOST" bash -s < <(tr -d '\r' < .github/workflows/notebook-size-command.txt) 2>/dev/null)
-          printf '%s\n' "$result" | grep -E '^NOTE_IMAGE_TOTALS \{'
+      - uses: appleboy/ssh-action@master
+        with:
+          host: ${{ secrets.HOST }}
+          username: ${{ secrets.USERNAME }}
+          password: ${{ secrets.PASSWORD }}
+          port: 22
+          script: |
+            cd /web/metaschool || exit 1
+            python - <<'PY'
+            import json,re
+            from collections import Counter
+            from datetime import datetime,timedelta,timezone
+            from pathlib import Path
+            kst=timezone(timedelta(hours=9))
+            start=datetime(2026,12,21,13,30,tzinfo=kst)
+            end=start+timedelta(minutes=30)
+            pattern=re.compile(r'\[([^\]]+)\] "(GET|POST) (/activities/(?:take/154/|student/result/154/)[^ ?"\t]*)(?:\?[^ "]*)? HTTP/[^"]+" (\d{3})')
+            counts=Counter()
+            all_154=0
+            latest=None
+            with Path('gunicorn-runtime.log').open(encoding='utf8',errors='replace') as f:
+                for line in f:
+                    if '/154/' not in line:
+                        continue
+                    m=pattern.search(line)
+                    if not m:
+                        continue
+                    try:
+                        at=datetime.strptime(m[1],'%d/%b/%Y:%H:%M:%S %z').astimezone(kst)
+                    except ValueError:
+                        continue
+                    all_154+=1
+                    latest=max(latest,at) if latest else at
+                    if start<=at<end:
+                        path=m[3].replace('/activities/','',1)
+                        bucket=at.strftime('%H:%M') if path in ('take/154/','student/result/154/') else 'window'
+                        counts[(bucket,m[2],path,m[4])]+=1
+            print('NOTE_IMAGE_TOTALS '+json.dumps({'matching_requests':all_154,'latest':latest.isoformat() if latest else None,'window':[list(key)+[n] for key,n in sorted(counts.items())]}))
+            PY
