@@ -542,6 +542,17 @@ class AnswerDraftRevision(models.Model):
         return f'{self.answer} · {self.created_at:%Y-%m-%d %H:%M:%S}'
 
 
+class AnswerSubmissionReceipt(models.Model):
+    answer = models.ForeignKey(Answer, on_delete=models.CASCADE, related_name='submission_receipts')
+    token = models.UUIDField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['answer', 'token'], name='unique_answer_submission_receipt'),
+        ]
+
+
 class AnswerSubmissionRevision(models.Model):
     """학생이 최종 제출할 때마다 보존하는 답안 버전입니다."""
 

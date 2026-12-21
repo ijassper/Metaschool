@@ -30,6 +30,7 @@ import android.window.OnBackInvokedDispatcher
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.ValueCallback
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -84,6 +85,8 @@ class IngridWebActivity : Activity() {
     private var pinningGuideShownForPage = false
     private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
     private var pendingCameraUri: Uri? = null
+    private var finalSubmissionInProgress = false
+    private var finalSubmissionBackedUp = false
     private var pageLoading = false
     private var activityInForeground = false
     private var updateCheckInFlight = false
@@ -261,6 +264,16 @@ class IngridWebActivity : Activity() {
                     showPendingUpdateIfSafe()
                 }
                 checkForAppUpdateIfDue()
+            }
+
+            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                if (!request.isForMainFrame || !finalSubmissionInProgress) return
+                val canReturnHome = finalSubmissionBackedUp
+                stopExamSession()
+                if (canReturnHome) {
+                    Toast.makeText(this@IngridWebActivity, "답안을 기기에 보관했습니다. 과제를 다시 열어 제출을 확인해 주세요.", Toast.LENGTH_LONG).show()
+                    view.loadUrl("https://schoolingrid.com$DASHBOARD_PATH/")
+                }
             }
 
             override fun shouldOverrideUrlLoading(
@@ -770,6 +783,24 @@ class IngridWebActivity : Activity() {
         }
 
         @JavascriptInterface
+        fun beginFinalSubmission(backedUp: Boolean) {
+            runOnUiThread {
+                if (isExamPageUrl(webView.url.orEmpty())) {
+                    finalSubmissionInProgress = true
+                    finalSubmissionBackedUp = backedUp
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun endFinalSubmission() {
+            runOnUiThread {
+                finalSubmissionInProgress = false
+                finalSubmissionBackedUp = false
+            }
+        }
+
+        @JavascriptInterface
         fun stopScreenCapture() {
             runOnUiThread {
                 stopExamSession()
@@ -896,6 +927,8 @@ class IngridWebActivity : Activity() {
     }
 
     private fun stopExamSession() {
+        finalSubmissionInProgress = false
+        finalSubmissionBackedUp = false
         if (captureActive) {
             startService(Intent(this, ProctorCaptureService::class.java).apply {
                 action = ProctorCaptureService.ACTION_STOP

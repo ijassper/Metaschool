@@ -21,7 +21,7 @@ from accounts.decorators import teacher_required
 from accounts.models import Student
 from ..proctor_storage import proctor_storage_status
 from ..models import (
-    Activity, Question, Answer, AnswerDraftRevision, AnswerSubmissionRevision, AnswerRewriteDraft,
+    Activity, Question, Answer, AnswerDraftRevision, AnswerSubmissionReceipt, AnswerSubmissionRevision, AnswerRewriteDraft,
     ActivityStudentScore, FeedbackResult, ProctorEvent, ProctorSession, ProctorSnapshot,
 )
 
@@ -628,6 +628,19 @@ def take_test(request, activity_id):
     if error_response:
         return error_response
 
+    submission_token = request.POST.get('submission_token') if request.method == 'POST' else request.GET.get('submission_token')
+    token = None
+    if submission_token is not None:
+        try:
+            token = uuid.UUID(submission_token)
+        except (TypeError, ValueError):
+            return JsonResponse({'status': 'error', 'message': '제출 확인 번호가 올바르지 않습니다.'}, status=400)
+        committed = AnswerSubmissionReceipt.objects.filter(
+            answer__student=student_info, answer__question__activity=activity, token=token,
+        ).exists()
+        if committed or request.method == 'GET':
+            return JsonResponse({'status': 'submitted' if committed else 'pending'})
+
     existing_answer = Answer.objects.filter(student=student_info, question__activity=activity).first()
     if (
         existing_answer
@@ -637,10 +650,14 @@ def take_test(request, activity_id):
             or existing_answer.has_followup_on_latest_submission()
         )
     ):
+        if token:
+            return JsonResponse({'status': 'error', 'message': '이미 제출된 답안입니다.'}, status=409)
         messages.warning(request, "추후활동이 생성된 답안은 일반 수정이 불가능합니다. 상세 결과에서 고쳐쓰기를 이용해 주세요.")
         return redirect('dashboard')
 
     if not activity.is_attainable:
+        if token:
+            return JsonResponse({'status': 'error', 'message': '현재 제출할 수 없는 평가 활동입니다.'}, status=403)
         messages.warning(request, "현재 응시할 수 없는 평가 활동입니다")
         return redirect('dashboard')
 
@@ -651,11 +668,20 @@ def take_test(request, activity_id):
         with transaction.atomic():
             is_exit_submit = request.POST.get('is_exit') == 'true'
             is_final_submit = request.POST.get('is_submit') == 'true' or is_exit_submit
+            Student.objects.select_for_update().only('pk').get(pk=student_info.pk)
             if is_final_submit and activity.proctor_mode:
                 ProctorSession.objects.select_for_update().get_or_create(
                     activity=activity, student=student_info,
                 )
-            answer, _ = Answer.objects.get_or_create(student=student_info, question=question)
+            answer, _ = Answer.objects.select_for_update().get_or_create(student=student_info, question=question)
+            if is_final_submit and token and answer.submission_receipts.filter(token=token).exists():
+                return JsonResponse({'status': 'submitted'})
+            if answer.submitted_at and (
+                not activity.allow_edit_after_submission or answer.has_followup_on_latest_submission()
+            ):
+                if token:
+                    return JsonResponse({'status': 'error', 'message': '이미 제출된 답안입니다.'}, status=409)
+                return redirect('dashboard')
 
             if is_final_submit:
                 limit_error = character_limit_error(activity, submitted_answer_char_count(activity, request.POST))
@@ -685,6 +711,10 @@ def take_test(request, activity_id):
             if is_final_submit:
                 record_answer_submission(answer)
                 finish_proctor_session_for_answer(answer, answer.submitted_at)
+                if token:
+                    AnswerSubmissionReceipt.objects.create(answer=answer, token=token)
+                    messages.success(request, "답안이 제출되었습니다")
+                    return JsonResponse({'status': 'submitted'})
                 messages.success(request, "답안이 제출되었습니다")
                 return redirect('dashboard')
             return JsonResponse({'status': 'success', 'message': '임시 저장 완료'})
@@ -1028,6 +1058,7 @@ def save_answer_draft(request, activity_id):
     }
 
     with transaction.atomic():
+        Student.objects.select_for_update().only('pk').get(pk=student_info.pk)
         answer = (
             Answer.objects.select_for_update()
             .filter(student=student_info, question=question)

@@ -3255,12 +3255,111 @@
     /**
      * 답안 제출 버튼 클릭 시 호출 (제출 확인 모달 내 버튼)
      */
-    function finalSubmit() {
+    const PENDING_SUBMISSION_KEY = DRAFT_STORAGE_KEY + '-pending-submission';
+    let pendingSubmission = null;
+
+    function readPendingSubmission() {
+        try {
+            const saved = JSON.parse(localStorage.getItem(PENDING_SUBMISSION_KEY) || 'null');
+            return saved?.token && saved.snapshot ? saved : null;
+        } catch (error) {
+            return null;
+        }
+    }
+
+    async function submissionRequest(url, options) {
+        const controller = new AbortController();
+        const timeout = window.setTimeout(() => controller.abort(), 15000);
+        try {
+            const response = await fetch(url, {...options, signal: controller.signal, cache: 'no-store'});
+            return await response.json();
+        } finally {
+            window.clearTimeout(timeout);
+        }
+    }
+
+    function releaseSubmissionLock() {
+        if (IS_INGRID_ANDROID_APP) window.IngridAndroid?.stopScreenCapture?.();
+    }
+
+    async function finalSubmit() {
+        if (isSubmitting) return;
         updateTypingResultField();
-        if (!validateMinimumCharacterLimit()) return;
-        document.getElementById('isSubmitField').value = 'true'; // 제출 플래그 설정
+        const snapshot = collectDraftSnapshot();
+        const earlier = pendingSubmission || readPendingSubmission();
+        if (!earlier && !validateMinimumCharacterLimit()) return;
+        if (!snapshot) return;
+        const pending = earlier || {
+            token: crypto.randomUUID(), snapshot,
+            extra: Object.fromEntries([...new FormData(document.getElementById('answerForm'))].filter(
+                ([name, value]) => typeof value === 'string' && !['csrfmiddlewaretoken', 'is_submit', 'is_exit'].includes(name) && !(name in snapshot),
+            )),
+        };
+        pendingSubmission = pending;
+        let backupSaved = false;
+        try {
+            localStorage.setItem(PENDING_SUBMISSION_KEY, JSON.stringify(pending));
+            backupSaved = localStorage.getItem(PENDING_SUBMISSION_KEY) !== null;
+        } catch (error) {
+            console.warn('제출 대기 답안을 기기에 저장하지 못했습니다.', error);
+        }
+
         isSubmitting = true;
-        document.getElementById('answerForm').submit();
+        if (IS_INGRID_ANDROID_APP) window.IngridAndroid?.beginFinalSubmission?.(backupSaved);
+        showDraftRecoveryNotice('답안 제출을 확인하는 중입니다.');
+        const endpoint = new URL(window.location.pathname, window.location.origin);
+        const statusUrl = new URL(endpoint);
+        statusUrl.searchParams.set('submission_token', pending.token);
+        const statusOptions = {headers: {'Accept': 'application/json'}};
+        let result;
+        try {
+            const body = new FormData();
+            for (const [name, value] of Object.entries(pending.snapshot)) body.set(name, value);
+            if (pending.extra) {
+                for (const [name, value] of Object.entries(pending.extra)) body.set(name, value);
+            }
+            body.set('is_submit', 'true');
+            body.set('submission_token', pending.token);
+            result = await submissionRequest(endpoint, {
+                method: 'POST', body,
+                headers: {'X-CSRFToken': csrfToken, 'X-Requested-With': 'XMLHttpRequest'},
+            });
+        } catch (error) {
+            try {
+                result = await submissionRequest(statusUrl, statusOptions);
+            } catch (statusError) {
+                result = null;
+            }
+        }
+
+        if (result?.status === 'submitted') {
+            try {
+                localStorage.removeItem(PENDING_SUBMISSION_KEY);
+                localStorage.removeItem(DRAFT_STORAGE_KEY);
+            } catch (error) {
+                console.warn('임시 백업 정리에 실패했습니다.', error);
+            }
+            releaseSubmissionLock();
+            window.location.assign("{% url 'dashboard' %}");
+            return;
+        }
+        if (result?.status === 'error') {
+            if (IS_INGRID_ANDROID_APP) window.IngridAndroid?.endFinalSubmission?.();
+            isSubmitting = false;
+            pendingSubmission = null;
+            try { localStorage.removeItem(PENDING_SUBMISSION_KEY); } catch (error) { /* storage unavailable */ }
+            window.alert(result.message);
+            return;
+        }
+
+        releaseSubmissionLock();
+        isSubmitting = false;
+        if (backupSaved) {
+            window.alert('제출 결과를 확인하지 못했습니다. 답안은 이 기기에 보존됩니다. 홈에서 이 과제를 다시 열어 제출을 확인해 주세요.');
+            window.location.assign("{% url 'dashboard' %}");
+        } else {
+            window.alert('제출 결과를 확인하지 못했습니다. 이 화면의 답안을 보존하려면 화면을 닫지 말고 제출을 다시 시도해 주세요.');
+        }
     }
 
     /* 3. 보안 제어: 화면 잠금(가림막) 함수 (Native Alert 대체) */
@@ -3594,7 +3693,7 @@
     }
 
     async function persistDraft(options = {}) {
-        if (IS_TYPING_ACTIVITY || isSubmitting || draftSaveInFlight) return false;
+        if (IS_TYPING_ACTIVITY || isSubmitting || draftSaveInFlight || readPendingSubmission()) return false;
         const snapshot = collectDraftSnapshot();
         const fingerprint = draftFingerprint(snapshot);
         if (!options.force && (!draftDirty || fingerprint === lastSavedFingerprint)) {
@@ -3667,7 +3766,12 @@
             }
         });
         lastSavedFingerprint = draftFingerprint(collectDraftSnapshot());
-        await restoreEligibleLocalDraft();
+        const pending = readPendingSubmission();
+        if (!pending) await restoreEligibleLocalDraft();
+        if (pending) {
+            applyDraftSnapshot(pending.snapshot);
+            showDraftRecoveryNotice('제출 확인을 기다리는 답안이 있습니다. 다시 제출하면 기존 결과를 확인합니다.', 'warning');
+        }
 
         window.setTimeout(function() {
             persistDraft();

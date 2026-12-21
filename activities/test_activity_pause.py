@@ -36,6 +36,25 @@ class ActivityTeacherPauseTests(TestCase):
         self.activity.target_students.add(self.student)
         self.toggle_url = reverse('toggle_activity_status', args=[self.activity.id])
 
+    def test_retried_submission_does_not_change_answer_or_log(self):
+        self.client.force_login(self.student_user)
+        url = reverse('take_test', args=[self.activity.id])
+        token = 'f836cee9-556d-4766-b86b-8de28771b76f'
+        data = {'submission_token': token, 'is_submit': 'true', 'ans_q1': 'saved answer'}
+        self.assertEqual(self.client.get(url, {'submission_token': token}).json()['status'], 'pending')
+        self.assertEqual(self.client.post(url, data).json()['status'], 'submitted')
+        saved = Answer.objects.get(student=self.student, question__activity=self.activity)
+        original_log = saved.activity_log
+        original_submission_time = saved.submitted_at
+        self.assertEqual(self.client.post(url, {**data, 'ans_q1': 'changed retry'}).json()['status'], 'submitted')
+        self.assertEqual(self.client.get(url, {'submission_token': token}).json()['status'], 'submitted')
+        saved.refresh_from_db()
+        self.assertEqual(saved.ans_q1, 'saved answer')
+        self.assertEqual(saved.submission_receipts.count(), 1)
+        self.assertEqual(saved.submission_revisions.count(), 1)
+        self.assertEqual(saved.activity_log, original_log)
+        self.assertEqual(saved.submitted_at, original_submission_time)
+
     def test_pause_persists_through_schedule_sync_and_rejects_student_writes(self):
         token = open_proctor_capture_session(self.activity, self.student)
         self.client.force_login(self.teacher)
