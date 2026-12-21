@@ -15,34 +15,20 @@ jobs:
           port: 22
           script: |
             cd /web/metaschool || exit 1
-            python - <<'PY'
-            import json,re
+            py=python
+            if [ -x .venv/bin/python ]; then py=.venv/bin/python; fi
+            "$py" manage.py shell <<'PY'
             from collections import Counter
-            from datetime import datetime,timedelta,timezone
-            from pathlib import Path
-            kst=timezone(timedelta(hours=9))
-            start=datetime(2026,12,21,13,30,tzinfo=kst)
-            end=start+timedelta(minutes=30)
-            pattern=re.compile(r'\[([^\]]+)\] "(GET|POST) (/activities/(?:take/154/|student/result/154/)[^ ?"\t]*)(?:\?[^ "]*)? HTTP/[^"]+" (\d{3})')
-            counts=Counter()
-            all_154=0
-            latest=None
-            with Path('gunicorn-runtime.log').open(encoding='utf8',errors='replace') as f:
-                for line in f:
-                    if '/154/' not in line:
-                        continue
-                    m=pattern.search(line)
-                    if not m:
-                        continue
-                    try:
-                        at=datetime.strptime(m[1],'%d/%b/%Y:%H:%M:%S %z').astimezone(kst)
-                    except ValueError:
-                        continue
-                    all_154+=1
-                    latest=max(latest,at) if latest else at
-                    if start<=at<end:
-                        path=m[3].replace('/activities/','',1)
-                        bucket=at.strftime('%H:%M') if path in ('take/154/','student/result/154/') else 'window'
-                        counts[(bucket,m[2],path,m[4])]+=1
-            print('NOTE_IMAGE_TOTALS '+json.dumps({'matching_requests':all_154,'latest':latest.isoformat() if latest else None,'window':[list(key)+[n] for key,n in sorted(counts.items())]}))
+            from datetime import datetime, timedelta, timezone
+            from activities.models import Answer, AnswerSubmissionRevision
+            
+            kst = timezone(timedelta(hours=9))
+            start = datetime(2026, 12, 21, 13, 30, tzinfo=kst)
+            end = start + timedelta(minutes=30)
+            answers = Answer.objects.filter(question__activity_id=154, submitted_at__isnull=False)
+            revisions = AnswerSubmissionRevision.objects.filter(
+                answer__question__activity_id=154, submitted_at__gte=start, submitted_at__lt=end,
+            )
+            minutes = Counter(t.astimezone(kst).strftime('%H:%M') for t in revisions.values_list('submitted_at', flat=True))
+            print('SUBMISSION_TOTALS', answers.count(), revisions.count(), dict(sorted(minutes.items())))
             PY
