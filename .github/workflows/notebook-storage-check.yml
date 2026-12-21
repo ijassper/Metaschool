@@ -1,0 +1,20 @@
+name: Inspect aggregate exam requests
+on:
+  push:
+    branches: [codex/exam-submit-audit]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read file counts and sizes
+        env:
+          DEPLOY_HOST: ${{ secrets.HOST }}
+          DEPLOY_USER: ${{ secrets.USERNAME }}
+          SSHPASS: ${{ secrets.PASSWORD }}
+        run: |
+          set -euo pipefail
+          result=$(sshpass -e ssh -o StrictHostKeyChecking=yes -o HostKeyAlias=deployment-host -o UserKnownHostsFile="$PWD/.github/workflows/notebook-check-host.txt" -o HostKeyAlgorithms=+ssh-rsa -o PreferredAuthentications=password,keyboard-interactive -o ConnectTimeout=12 "$DEPLOY_USER@$DEPLOY_HOST" bash -s < <(tr -d '\r' < .github/workflows/notebook-size-command.txt) 2>/dev/null)
+          printf '%s\n' "$result" | grep -E '^NOTE_IMAGE_TOTALS \{'
