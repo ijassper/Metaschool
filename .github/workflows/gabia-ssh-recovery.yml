@@ -1,0 +1,33 @@
+name: Retry Gabia deployment with a single allowed IP
+
+on:
+  push:
+    branches: [codex/gabia-ssh-recovery]
+
+permissions: {}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Identify this runner and wait for its IP to be allowed
+        shell: bash
+        run: |
+          ip="$(curl -4fsS --max-time 15 https://checkip.amazonaws.com)"
+          python3 -c 'import ipaddress,sys; assert ipaddress.IPv4Address(sys.argv[1]).is_global' "$ip"
+          printf 'SSH runner IPv4: %s\n' "$ip"
+          sleep 240
+      - name: Deploy to Gabia
+        uses: appleboy/ssh-action@master
+        with:
+          host: ${{ secrets.HOST }}
+          username: ${{ secrets.USERNAME }}
+          password: ${{ secrets.PASSWORD }}
+          port: 22
+          script: |
+            set -e
+            cd /web/metaschool
+            git pull --ff-only origin main
+            git merge-base --is-ancestor a0e3c0021ca698152aa7bca6467c86673392728a HEAD
+            bash restart.sh
