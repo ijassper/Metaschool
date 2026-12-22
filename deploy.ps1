@@ -1,10 +1,20 @@
 # Ingrid 배포 스크립트 (Local -> GitHub)
 # 사용법: .\deploy.ps1 "커밋 메시지"
+# 로그 확인: .\deploy.ps1 -LogPath result.log,errors.log
 
+[CmdletBinding(DefaultParameterSetName='Deploy')]
 param (
-    [Parameter(Mandatory=$false)]
-    [string]$Message = "Update Ingrid templates and components"
+    [Parameter(ParameterSetName='Deploy', Position=0)]
+    [string]$Message = "Update Ingrid templates and components",
+
+    [Parameter(ParameterSetName='ReadLog', Mandatory)]
+    [string[]]$LogPath
 )
+
+if ($PSCmdlet.ParameterSetName -eq 'ReadLog') {
+    Get-Content -LiteralPath $LogPath -Encoding UTF8 -ErrorAction Stop
+    return
+}
 
 Write-Host "🚀 Ingrid 배포 프로세스를 시작합니다..." -ForegroundColor Cyan
 
