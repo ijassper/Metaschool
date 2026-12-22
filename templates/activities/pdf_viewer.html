@@ -63,6 +63,9 @@
             padding: 16px;
             touch-action: manipulation;
         }
+        .viewer-with-header-controls #viewer {
+            min-height: 100dvh;
+        }
         .pdf-page {
             display: block;
             max-width: none;
@@ -80,13 +83,15 @@
         }
     </style>
 </head>
-<body>
+<body{% if embedded_controls %} class="viewer-with-header-controls"{% endif %}>
+    {% if not embedded_controls %}
     <div class="viewer-toolbar" aria-label="PDF 확대 및 축소">
         <button type="button" id="zoomOut" class="modal-button" tabindex="-1" aria-label="축소">−</button>
         <span id="zoomLabel">100%</span>
         <button type="button" id="zoomIn" class="modal-button" tabindex="-1" aria-label="확대">+</button>
         <button type="button" id="fitWidth" class="modal-button" tabindex="-1" aria-label="너비에 맞춤">맞춤</button>
     </div>
+    {% endif %}
     <main id="viewer">
         <div class="viewer-message" id="viewerMessage">
             {% if viewer_error %}{{ viewer_error }}{% else %}PDF를 불러오는 중입니다…{% endif %}
@@ -104,6 +109,7 @@
         const viewer = document.getElementById('viewer');
         const message = document.getElementById('viewerMessage');
         const zoomLabel = document.getElementById('zoomLabel');
+        const usesHeaderControls = document.body.classList.contains('viewer-with-header-controls');
         let pdfDocument = null;
         let scale = 1;
         let renderVersion = 0;
@@ -121,7 +127,11 @@
         });
 
         function updateZoomLabel() {
-            zoomLabel.textContent = `${Math.round(scale * 100)}%`;
+            const percent = Math.round(scale * 100);
+            if (zoomLabel) zoomLabel.textContent = `${percent}%`;
+            if (usesHeaderControls) {
+                window.parent.postMessage({ type: 'pdf-viewer-zoom-state', percent }, window.location.origin);
+            }
         }
 
         async function renderDocument() {
@@ -162,27 +172,28 @@
             await renderDocument();
         }
 
-        document.getElementById('zoomIn').addEventListener('click', async (event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            scale = Math.min(3, scale + 0.25);
+        async function applyZoomAction(action) {
+            if (!pdfDocument) return;
+            if (action === 'fitWidth') {
+                await fitToWidth();
+                return;
+            }
+            if (action !== 'zoomIn' && action !== 'zoomOut') return;
+            scale = Math.max(0.5, Math.min(3, scale + (action === 'zoomIn' ? 0.25 : -0.25)));
             updateZoomLabel();
             await renderDocument();
+        }
+
+        document.querySelectorAll('.viewer-toolbar button').forEach((button) => {
+            button.addEventListener('click', () => applyZoomAction(button.id));
         });
 
-        document.getElementById('zoomOut').addEventListener('click', async (event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            scale = Math.max(0.5, scale - 0.25);
-            updateZoomLabel();
-            await renderDocument();
-        });
-
-        document.getElementById('fitWidth').addEventListener('click', async (event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            await fitToWidth();
-        });
+        if (usesHeaderControls) {
+            window.addEventListener('message', (event) => {
+                if (event.origin !== window.location.origin || event.source !== window.parent) return;
+                if (event.data?.type === 'pdf-viewer-zoom-action') applyZoomAction(event.data.action);
+            });
+        }
 
         try {
             pdfDocument = await pdfjsLib.getDocument(pdfUrl).promise;

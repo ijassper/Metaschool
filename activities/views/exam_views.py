@@ -556,7 +556,7 @@ def pdf_viewer(request):
     return render(
         request,
         'activities/pdf_viewer.html',
-        {'pdf_file_url': file_url, 'viewer_error': ''},
+        {'pdf_file_url': file_url, 'viewer_error': '', 'embedded_controls': request.GET.get('controls') == 'header'},
     )
 
 

@@ -695,6 +695,32 @@
     .pdf-preview-modal .modal-header:active {
         cursor: grabbing;
     }
+    .pdf-preview-modal .modal-title {
+        flex: 1 1 auto;
+        min-width: 0;
+    }
+    .pdf-preview-zoom {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        flex: none;
+        white-space: nowrap;
+    }
+    .pdf-preview-zoom[hidden],
+    .is-minimized .pdf-preview-zoom {
+        display: none;
+    }
+    .pdf-preview-zoom button {
+        min-width: 32px;
+        min-height: 40px;
+        padding: 0 5px;
+        touch-action: manipulation;
+    }
+    #previewZoomLabel {
+        min-width: 36px;
+        font-size: .8rem;
+        text-align: center;
+    }
     .pdf-preview-modal .modal-body {
         min-height: 0;
         overflow: hidden;
@@ -707,15 +733,16 @@
         touch-action: manipulation;
     }
     .pdf-preview-close {
-        width: 1.5rem;
-        height: 1.5rem;
-        padding: 0.75rem;
+        box-sizing: border-box;
+        width: 36px;
+        height: 40px;
+        padding: 0;
         background-size: 1.25rem;
         flex: 0 0 auto;
     }
     .pdf-preview-tool {
-        width: 44px;
-        height: 44px;
+        width: 38px;
+        height: 40px;
         display: inline-flex;
         align-items: center;
         justify-content: center;
@@ -745,7 +772,6 @@
         border-radius: 0 0 4px 0;
     }
     .resizable-modal.is-minimized {
-        width: min(340px, calc(100vw - 24px)) !important;
         height: 68px !important;
         min-height: 68px;
         resize: none;
@@ -1479,19 +1505,25 @@
 <div class="modal fade pdf-preview-modal" id="filePreviewModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog resizable-modal" id="filePreviewDialog">
         <div class="modal-content border-0">
-            <div class="modal-header border-0 px-3 py-2" id="filePreviewDragHandle">
+            <div class="modal-header border-0 px-2 py-2" id="filePreviewDragHandle">
                 <h5 class="modal-title fw-bold text-truncate" id="previewTitle">파일 미리보기</h5>
+                <div class="pdf-preview-zoom ms-1" id="previewZoomControls" role="group" aria-label="PDF 확대 및 축소" hidden>
+                    <button type="button" class="btn btn-light border" data-preview-zoom="zoomOut" aria-label="축소" disabled>−</button>
+                    <span id="previewZoomLabel" aria-live="polite">—</span>
+                    <button type="button" class="btn btn-light border" data-preview-zoom="zoomIn" aria-label="확대" disabled>+</button>
+                    <button type="button" class="btn btn-light border" data-preview-zoom="fitWidth" aria-label="너비에 맞춤" disabled>맞춤</button>
+                </div>
                 <div class="d-flex align-items-center gap-1 ms-2">
                     <button type="button" class="btn btn-light border pdf-preview-tool" id="previewResetButton" aria-label="위치와 크기 초기화" title="초기화">
                         <i class="bi bi-arrow-counterclockwise"></i>
                     </button>
-                    <button type="button" class="btn btn-light border pdf-preview-tool" id="previewMinimizeButton" aria-label="최소화" title="최소화">
+                    <button type="button" class="btn btn-light border pdf-preview-tool" id="previewMinimizeButton" aria-label="최소화" aria-expanded="true" aria-controls="filePreviewBody" title="최소화">
                         <i class="bi bi-dash-lg" id="previewMinimizeIcon"></i>
                     </button>
                     <button type="button" class="btn-close pdf-preview-close" data-bs-dismiss="modal" aria-label="닫기"></button>
                 </div>
             </div>
-            <div class="modal-body p-4 pt-2">
+            <div class="modal-body p-4 pt-2" id="filePreviewBody">
                 <!-- PDF.js viewer iframe -->
                 <div id="previewContainer" class="w-100 h-100" style="display: none;">
                     <iframe id="previewFrame" class="pdf-preview-frame" src="about:blank" title="PDF 참고자료"></iframe>
@@ -4389,8 +4421,21 @@
     const previewMinimizeButton = document.getElementById('previewMinimizeButton');
     const previewMinimizeIcon = document.getElementById('previewMinimizeIcon');
     const previewResetButton = document.getElementById('previewResetButton');
-    let previewRestoreRect = null;
+    const previewFrame = document.getElementById('previewFrame');
+    const previewZoomControls = document.getElementById('previewZoomControls');
+    const previewZoomButtons = previewZoomControls.querySelectorAll('button');
+    const previewZoomLabel = document.getElementById('previewZoomLabel');
+    let previewRestoreHeight = null;
     let previewPointerAction = null;
+
+    previewZoomButtons.forEach((button) => {
+        button.addEventListener('click', () => {
+            modalInteractionGraceUntil = Date.now() + 1000;
+            previewFrame.contentWindow.postMessage({
+                type: 'pdf-viewer-zoom-action', action: button.dataset.previewZoom
+            }, window.location.origin);
+        });
+    });
 
     function getPreviewViewport() {
         return {
@@ -4433,9 +4478,10 @@
 
         filePreviewDialog.classList.remove('is-minimized');
         previewMinimizeButton.setAttribute('aria-label', '최소화');
+        previewMinimizeButton.setAttribute('aria-expanded', 'true');
         previewMinimizeButton.setAttribute('title', '최소화');
         previewMinimizeIcon.className = 'bi bi-dash-lg';
-        previewRestoreRect = null;
+        previewRestoreHeight = null;
         applyPreviewRect(constrainPreviewRect({
             left: isLandscapeTablet ? 16 : (viewport.width - width) / 2,
             top: isLandscapeTablet ? 16 : Math.max(12, (viewport.height - height) / 2),
@@ -4453,41 +4499,29 @@
     function togglePreviewMinimize(event) {
         event.preventDefault();
         event.stopPropagation();
-        const viewport = getPreviewViewport();
+        const rect = filePreviewDialog.getBoundingClientRect();
 
         if (filePreviewDialog.classList.contains('is-minimized')) {
             filePreviewDialog.classList.remove('is-minimized');
             previewMinimizeButton.setAttribute('aria-label', '최소화');
+            previewMinimizeButton.setAttribute('aria-expanded', 'true');
             previewMinimizeButton.setAttribute('title', '최소화');
             previewMinimizeIcon.className = 'bi bi-dash-lg';
-            applyPreviewRect(constrainPreviewRect(previewRestoreRect || {
-                left: 16,
-                top: 16,
-                width: viewport.width * 0.4,
-                height: viewport.height - 32
+            applyPreviewRect(constrainPreviewRect({
+                left: rect.left,
+                top: rect.top,
+                width: rect.width,
+                height: previewRestoreHeight
             }));
             return;
         }
 
-        const rect = filePreviewDialog.getBoundingClientRect();
-        previewRestoreRect = {
-            left: rect.left,
-            top: rect.top,
-            width: rect.width,
-            height: rect.height
-        };
+        previewRestoreHeight = rect.height;
         filePreviewDialog.classList.add('is-minimized');
         previewMinimizeButton.setAttribute('aria-label', '복원');
+        previewMinimizeButton.setAttribute('aria-expanded', 'false');
         previewMinimizeButton.setAttribute('title', '복원');
         previewMinimizeIcon.className = 'bi bi-arrows-angle-expand';
-
-        const minimizedWidth = Math.min(340, viewport.width - 24);
-        applyPreviewRect({
-            left: viewport.width - minimizedWidth - 12,
-            top: viewport.height - 80,
-            width: minimizedWidth,
-            height: 68
-        });
     }
 
     function startPreviewPointerAction(event, action) {
@@ -4608,7 +4642,6 @@
     /* 8. 첨부파일 미리보기 통합 함수 */
     function previewFile(url, filename) {
         const previewContainer = document.getElementById('previewContainer');
-        const frame = document.getElementById('previewFrame');
         const imgContainer = document.getElementById('previewImageContainer');
         const img = document.getElementById('previewImg');
         const errorDiv = document.getElementById('previewError');
@@ -4620,14 +4653,17 @@
         errorDiv.style.setProperty('display', 'none', 'important');
 
         const ext = filename.split('.').pop().toLowerCase();
+        previewZoomControls.hidden = ext !== 'pdf';
+        previewZoomLabel.textContent = '—';
+        previewZoomButtons.forEach((button) => { button.disabled = true; });
         if (['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(ext)) {
             img.src = url;
             imgContainer.style.setProperty('display', 'flex', 'important');
         } else if (ext === 'pdf') {
             is_modal_active = true;
             modalInteractionGraceUntil = Date.now() + 1000;
-            const viewerUrl = "{% url 'pdf_viewer' %}?file=" + encodeURIComponent(url);
-            frame.setAttribute('src', viewerUrl);
+            const viewerUrl = "{% url 'pdf_viewer' %}?controls=header&file=" + encodeURIComponent(url);
+            previewFrame.setAttribute('src', viewerUrl);
             previewContainer.style.display = 'block';
         } else {
             errorDiv.style.setProperty('display', 'flex', 'important');
@@ -4643,14 +4679,17 @@
     }
 
     window.addEventListener('message', function (event) {
-        const previewFrame = document.getElementById('previewFrame');
-        if (
-            event.origin === window.location.origin
-            && event.source === previewFrame.contentWindow
-            && event.data
-            && event.data.type === 'pdf-viewer-interaction'
-        ) {
+        if (event.origin !== window.location.origin || event.source !== previewFrame.contentWindow) return;
+        if (event.data?.type === 'pdf-viewer-interaction') {
             modalInteractionGraceUntil = Date.now() + 1000;
+        }
+        if (event.data?.type === 'pdf-viewer-zoom-state' && !previewZoomControls.hidden) {
+            const percent = event.data.percent;
+            previewZoomLabel.textContent = `${percent}%`;
+            previewZoomButtons.forEach((button) => {
+                button.disabled = (button.dataset.previewZoom === 'zoomOut' && percent <= 50)
+                    || (button.dataset.previewZoom === 'zoomIn' && percent >= 300);
+            });
         }
     });
     filePreviewModal.addEventListener('shown.bs.modal', function () {
