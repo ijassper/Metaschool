@@ -3477,8 +3477,12 @@
     function answerCharacterCount() {
         const allInputs = document.querySelectorAll('.answer-input');
         let totalLength = 0;
-        allInputs.forEach(input => { totalLength += countLimitCharacters(input.value); });
+        allInputs.forEach(input => { totalLength += countLimitCharacters(storedAnswerInputValue(input)); });
         return totalLength;
+    }
+
+    function storedAnswerInputValue(input) {
+        return input.classList.contains('notebook-editor') ? input.value : input.value.trim();
     }
 
     function applyCharacterCountState(element, totalLength) {
@@ -3495,10 +3499,11 @@
         if (target && charLimitType !== 'NONE' && charMaxLength < 99999 && !event.isComposing) {
             const otherLength = Array.from(document.querySelectorAll('.answer-input'))
                 .filter(input => input !== target)
-                .reduce((total, input) => total + countLimitCharacters(input.value), 0);
+                .reduce((total, input) => total + countLimitCharacters(storedAnswerInputValue(input)), 0);
             const allowedLength = Math.max(0, charMaxLength - otherLength);
-            if (countLimitCharacters(target.value) > allowedLength) {
-                target.value = truncateToLimitCharacters(target.value, allowedLength);
+            const storedValue = storedAnswerInputValue(target);
+            if (countLimitCharacters(storedValue) > allowedLength) {
+                target.value = truncateToLimitCharacters(storedValue, allowedLength);
                 showMaximumCharacterWarning();
             }
         }
@@ -4323,6 +4328,7 @@
     });
 
     function executeExit() {
+        if (isSubmitting || !validateMinimumCharacterLimit()) return;
         isSubmitting = true; // 감시 중단
 
         syncDraftFormState();
@@ -4333,7 +4339,13 @@
             method: 'POST',
             body: formData,
             headers: { 'X-CSRFToken': csrfToken, 'X-Requested-With': 'XMLHttpRequest' }
-        }).then(() => {
+        }).then(async (response) => {
+            if (response.status === 400) {
+                isSubmitting = false;
+                const result = await response.json().catch(() => ({}));
+                window.alert(result.message || '답안 제출 조건을 확인해 주세요.');
+                return;
+            }
             if (document.fullscreenElement) document.exitFullscreen();
             window.location.href = "{% url 'dashboard' %}";
         }).catch(() => {

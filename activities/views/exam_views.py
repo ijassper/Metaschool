@@ -560,10 +560,12 @@ def pdf_viewer(request):
     )
 
 
+def normalized_answer_fields(form_data):
+    return tuple(form_data.get(name, '').strip() for name in ('ans_q1', 'ans_q2', 'ans_q3'))
+
+
 def save_answer_content(answer, activity, form_data):
-    answer.ans_q1 = form_data.get('ans_q1', '').strip()
-    answer.ans_q2 = form_data.get('ans_q2', '').strip()
-    answer.ans_q3 = form_data.get('ans_q3', '').strip()
+    answer.ans_q1, answer.ans_q2, answer.ans_q3 = normalized_answer_fields(form_data)
 
     if activity.is_notebook:
         pages = normalize_notebook_pages(form_data.get('notebook_pages'), answer.ans_q1)
@@ -581,14 +583,11 @@ def save_answer_content(answer, activity, form_data):
 
 
 def submitted_answer_char_count(activity, form_data):
-    """공백을 포함하여 제출 대상 학생 답안의 전체 글자 수를 계산합니다."""
+    """저장되는 학생 답안의 글자 수를 내부 공백까지 포함해 계산합니다."""
+    answers = normalized_answer_fields(form_data)
     if activity.is_notebook:
-        pages = normalize_notebook_pages(form_data.get('notebook_pages'), form_data.get('ans_q1', ''))
-        return sum(answer_character_count(page) for page in pages)
-    return sum(
-        answer_character_count(form_data.get(name, ''))
-        for name in ('ans_q1', 'ans_q2', 'ans_q3')
-    )
+        answers = normalize_notebook_pages(form_data.get('notebook_pages'), answers[0])
+    return sum(answer_character_count(value) for value in answers)
 
 
 def character_limit_error(activity, current_length):

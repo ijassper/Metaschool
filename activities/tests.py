@@ -305,14 +305,14 @@ class StudentAnswerCharacterCountTests(SimpleTestCase):
     def test_common_counter_includes_spaces_tabs_and_linebreaks(self):
         self.assertEqual(answer_character_count('가 나\t다\n라마바'), 9)
 
-    def test_submission_counter_includes_whitespace(self):
+    def test_submission_counter_includes_internal_whitespace_only(self):
         activity = Activity(sub_category='학급/학년특색활동')
         form_data = {
-            'ans_q1': '첫 번째 답안',
+            'ans_q1': '  첫 번째 답안 ',
             'ans_q2': '둘째\n답안',
             'ans_q3': ' ',
         }
-        self.assertEqual(submitted_answer_char_count(activity, form_data), 13)
+        self.assertEqual(submitted_answer_char_count(activity, form_data), 12)
 
     def test_notebook_submission_uses_same_whitespace_including_rule(self):
         activity = Activity(sub_category='수업 노트/연습장')
@@ -328,7 +328,7 @@ class StudentAnswerCharacterCountTests(SimpleTestCase):
         source = get_template('activities/take_test.html').template.source
         self.assertIn('function countLimitCharacters(value)', source)
         self.assertIn("return Array.from(String(value || '')).length", source)
-        self.assertIn('truncateToLimitCharacters(target.value, allowedLength)', source)
+        self.assertIn('truncateToLimitCharacters(storedValue, allowedLength)', source)
         self.assertIn('countLimitCharacters(notebookEditor.value)', source)
         self.assertIn("textarea.addEventListener('compositionend', updateCharCount)", source)
 

@@ -55,6 +55,34 @@ class ActivityTeacherPauseTests(TestCase):
         self.assertEqual(saved.activity_log, original_log)
         self.assertEqual(saved.submitted_at, original_submission_time)
 
+    def test_minimum_submission_length_uses_saved_answer(self):
+        self.activity.limit_type = 'RANGE'
+        self.activity.min_length = 500
+        self.activity.save(update_fields=['limit_type', 'min_length'])
+        self.client.force_login(self.student_user)
+        url = reverse('take_test', args=[self.activity.id])
+        for flag in ('is_submit', 'is_exit'):
+            with self.subTest(flag=flag):
+                response = self.client.post(
+                    url, {flag: 'true', 'ans_q1': '  ' + '가' * 499 + '\n '},
+                    HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+                )
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.json()['message'], '최소 500자 이상 작성해야 합니다.')
+                self.assertFalse(Answer.objects.filter(
+                    student=self.student, question__activity=self.activity, submitted_at__isnull=False,
+                ).exists())
+
+        text = '가' * 249 + ' ' + '나' * 250
+        response = self.client.post(
+            url, {'is_submit': 'true', 'submission_token': '4e782ce8-0990-470a-b70d-232d55a355f6',
+                  'ans_q1': '  ' + text + '\n '}, HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+        )
+        self.assertEqual(response.json()['status'], 'submitted')
+        saved = Answer.objects.get(student=self.student, question__activity=self.activity)
+        self.assertEqual(saved.ans_q1, text)
+        self.assertEqual(saved.submission_revisions.get().content_snapshot['ans_q1'], text)
+
     def test_pause_persists_through_schedule_sync_and_rejects_student_writes(self):
         token = open_proctor_capture_session(self.activity, self.student)
         self.client.force_login(self.teacher)
