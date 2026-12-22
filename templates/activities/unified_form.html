@@ -25,6 +25,32 @@
         box-shadow: 0 0 0 0.25rem rgba(142, 68, 173, 0.1) !important;
     }
 
+    .youtube-reference-add {
+        display: inline-grid;
+        place-items: center;
+        flex: 0 0 40px;
+        width: 40px;
+        height: 40px;
+        padding: 0;
+        border: 0;
+        border-radius: 50%;
+        background: var(--ingrid-gradient);
+        color: #fff;
+        font-size: 1.125rem;
+        box-shadow: 0 4px 12px rgba(142, 68, 173, .22);
+    }
+
+    .youtube-reference-add:hover {
+        background: var(--ingrid-gradient);
+        color: #fff;
+        box-shadow: 0 6px 16px rgba(142, 68, 173, .32);
+    }
+
+    .youtube-reference-add:focus-visible {
+        outline: 2px solid var(--ingrid-primary);
+        outline-offset: 3px;
+    }
+
     /* 섹션 4 전용 스타일: AI 분석 카드와 유사한 옐로우/오렌지 톤 */
     .section-student-answer {
         background-color: #FFF9DB !important; /* 상세페이지 AI 카드와 유사한 색상 */
@@ -709,9 +735,9 @@
                         <div class="col-sm-4">
                             <input id="youtubeReferenceTitle" class="form-control" type="text" maxlength="200" placeholder="영상 제목" aria-label="영상 제목">
                         </div>
-                        <div class="col-sm-8 input-group flex-nowrap" style="width: auto; flex: 1 1 15rem;">
+                        <div class="col-sm-8 d-flex align-items-center gap-2" style="width: auto; flex: 1 1 15rem;">
                             <input id="youtubeReferenceUrl" class="form-control" type="text" inputmode="url" maxlength="2048" placeholder="YouTube 영상 링크" aria-label="YouTube 영상 링크">
-                            <button id="addYoutubeReference" class="btn btn-outline-primary" type="button" aria-label="참고 영상 추가"><i class="bi bi-plus-lg" aria-hidden="true"></i></button>
+                            <button id="addYoutubeReference" class="youtube-reference-add" type="button" aria-label="참고 영상 추가" title="참고 영상 추가"><i class="bi bi-plus-lg" aria-hidden="true"></i></button>
                         </div>
                     </div>
                     <div id="youtubeReferenceError" class="text-danger small mt-2" role="alert" hidden></div>
