@@ -1,0 +1,10 @@
+{% if activity.youtube_references %}
+<div class="mt-2" role="group" aria-label="참고 YouTube">
+    {% for video in activity.youtube_references %}
+    <button type="button" class="btn btn-sm btn-white border w-100 mb-2 file-preview-btn shadow-sm"
+            data-youtube-video-id="{{ video.video_id }}" data-youtube-title="{{ video.title }}">
+        <i class="bi bi-youtube text-danger me-2" aria-hidden="true"></i>{{ video.title }}
+    </button>
+    {% endfor %}
+</div>
+{% endif %}

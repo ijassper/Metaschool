@@ -34,6 +34,7 @@ class Activity(models.Model):
     # 여러 textarea를 합쳐서 저장하거나 단일 문항을 저장하는 필드
     question = models.TextField(verbose_name="평가/활동 문항", blank=True)
     reference_material = models.TextField(null=True, blank=True, verbose_name="참고 자료")
+    youtube_references = models.JSONField(default=list, blank=True, verbose_name="참고 YouTube")
     conditions = models.TextField(null=True, blank=True, verbose_name="작성 조건")
     attachment = models.FileField(upload_to='activity_files/%Y/%m/%d/', null=True, blank=True, verbose_name="첨부파일")
     

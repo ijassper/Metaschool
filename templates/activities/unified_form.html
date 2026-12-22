@@ -702,6 +702,100 @@
                     </div>
                 </div>
             </div>
+            <div class="row mb-3">
+                <div class="col-md-3 pt-3 text-center fw-bold text-secondary border-end">참고 YouTube</div>
+                <div class="col-md-9 px-4">
+                    <div class="row g-2">
+                        <div class="col-sm-4">
+                            <input id="youtubeReferenceTitle" class="form-control" type="text" maxlength="200" placeholder="영상 제목" aria-label="영상 제목">
+                        </div>
+                        <div class="col-sm-8 input-group flex-nowrap" style="width: auto; flex: 1 1 15rem;">
+                            <input id="youtubeReferenceUrl" class="form-control" type="text" inputmode="url" maxlength="2048" placeholder="YouTube 영상 링크" aria-label="YouTube 영상 링크">
+                            <button id="addYoutubeReference" class="btn btn-outline-primary" type="button" aria-label="참고 영상 추가"><i class="bi bi-plus-lg" aria-hidden="true"></i></button>
+                        </div>
+                    </div>
+                    <div id="youtubeReferenceError" class="text-danger small mt-2" role="alert" hidden></div>
+                    <ul id="youtubeReferenceList" class="list-group mt-2"></ul>
+                    <input type="hidden" id="youtubeReferences" name="youtube_references" value="{{ form_data.youtube_references|default_if_none:'' }}">
+                    {{ activity.youtube_references|json_script:"savedYoutubeReferences" }}
+                </div>
+            </div>
+            <script>
+                (() => {
+                    const stored = document.getElementById('youtubeReferences');
+                    const title = document.getElementById('youtubeReferenceTitle');
+                    const url = document.getElementById('youtubeReferenceUrl');
+                    const list = document.getElementById('youtubeReferenceList');
+                    const error = document.getElementById('youtubeReferenceError');
+                    let references = [];
+                    try {
+                        const decoded = JSON.parse(stored.value || document.getElementById('savedYoutubeReferences').textContent);
+                        if (Array.isArray(decoded)) references = decoded.filter(item => typeof item?.title === 'string' && typeof item.url === 'string');
+                    } catch (error) {
+                        // The saved list is optional for new activities.
+                    }
+                    function renderReferences() {
+                        stored.value = JSON.stringify(references);
+                        list.replaceChildren();
+                        references.forEach((item, index) => {
+                            const row = document.createElement('li');
+                            row.className = 'list-group-item d-flex align-items-center gap-2';
+                            const text = document.createElement('span');
+                            text.className = 'flex-grow-1 text-break';
+                            text.textContent = item.title;
+                            text.title = item.url;
+                            const edit = document.createElement('button');
+                            edit.type = 'button';
+                            edit.className = 'btn btn-sm btn-outline-primary';
+                            edit.textContent = '수정';
+                            edit.addEventListener('click', () => {
+                                if ((title.value.trim() || url.value.trim()) && !addReference()) return;
+                                title.value = item.title;
+                                url.value = item.url;
+                                references.splice(index, 1);
+                                renderReferences();
+                                title.focus();
+                            });
+                            const remove = document.createElement('button');
+                            remove.type = 'button';
+                            remove.className = 'btn btn-sm btn-outline-danger';
+                            remove.textContent = '삭제';
+                            remove.addEventListener('click', () => {
+                                references.splice(index, 1);
+                                renderReferences();
+                            });
+                            row.append(text, edit, remove);
+                            list.append(row);
+                        });
+                    }
+                    function addReference() {
+                        if (!title.value.trim() || !url.value.trim() || references.length >= 10) {
+                            error.textContent = references.length >= 10 ? '영상은 최대 10개까지 추가할 수 있습니다.' : '제목과 영상 링크를 모두 입력해 주세요.';
+                            error.hidden = false;
+                            return false;
+                        }
+                        references.push({title: title.value.trim(), url: url.value.trim()});
+                        title.value = '';
+                        url.value = '';
+                        error.hidden = true;
+                        renderReferences();
+                        return true;
+                    }
+                    document.getElementById('addYoutubeReference').addEventListener('click', addReference);
+                    [title, url].forEach((input) => input.addEventListener('keydown', (event) => {
+                        if (event.key !== 'Enter' || event.isComposing) return;
+                        event.preventDefault();
+                        addReference();
+                    }));
+                    stored.form.addEventListener('submit', (event) => {
+                        if ((title.value.trim() || url.value.trim()) && !addReference()) {
+                            event.preventDefault();
+                            event.stopImmediatePropagation();
+                        }
+                    }, true);
+                    renderReferences();
+                })();
+            </script>
             {% endif %}
 
             {% if config.show_writing_rules %}

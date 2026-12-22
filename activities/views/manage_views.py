@@ -2,7 +2,9 @@
 
 import json
 import logging
+import re
 from datetime import datetime, timedelta
+from urllib.parse import parse_qs, urlsplit
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
@@ -23,6 +25,48 @@ from accounts.decorators import teacher_required
 
 
 ACTIVITY_ITEM_TITLE_MAX_LENGTH = 2000
+
+
+def parse_youtube_references(raw):
+    try:
+        items = json.loads(raw)
+    except (TypeError, ValueError):
+        raise ValueError('참고 YouTube 목록을 확인해 주세요.') from None
+    if not isinstance(items, list) or len(items) > 10:
+        raise ValueError('참고 YouTube는 최대 10개까지 추가할 수 있습니다.')
+
+    references = []
+    for item in items:
+        if not isinstance(item, dict):
+            raise ValueError('참고 YouTube 목록을 확인해 주세요.')
+        title, link = item.get('title'), item.get('url')
+        if not isinstance(title, str) or not 1 <= len(title.strip()) <= 200:
+            raise ValueError('참고 YouTube 제목을 1~200자로 입력해 주세요.')
+        if not isinstance(link, str) or len(link) > 2048:
+            raise ValueError('YouTube 영상 링크를 확인해 주세요.')
+
+        try:
+            url = urlsplit(link.strip())
+        except ValueError:
+            raise ValueError('YouTube 영상 링크를 확인해 주세요.') from None
+        parts = url.path.strip('/').split('/')
+        video_id = ''
+        if url.scheme in {'http', 'https'}:
+            if url.netloc.lower() == 'youtu.be' and len(parts) == 1:
+                video_id = parts[0]
+            elif url.netloc.lower() in {'youtube.com', 'www.youtube.com', 'm.youtube.com'}:
+                if parts == ['watch']:
+                    video_ids = parse_qs(url.query).get('v', [])
+                    video_id = video_ids[0] if len(video_ids) == 1 else ''
+                elif len(parts) == 2 and parts[0] in {'shorts', 'live', 'embed'}:
+                    video_id = parts[1]
+        if not re.fullmatch(r'[A-Za-z0-9_-]{11}', video_id):
+            raise ValueError('채널이나 재생목록 대신 YouTube 영상 한 개의 링크를 입력해 주세요.')
+        references.append({
+            'title': title.strip(), 'video_id': video_id,
+            'url': f'https://www.youtube.com/watch?v={video_id}',
+        })
+    return references
 
 
 def get_activity_item_title_error(post_data):
@@ -168,6 +212,7 @@ def unified_create(request):
 
         try:
             limit_type, min_length, max_length, limit_count, legacy_char_limit = parse_character_limit(request.POST)
+            youtube_references = parse_youtube_references(request.POST.get('youtube_references', '[]'))
         except ValueError as exc:
             messages.error(request, str(exc))
             return render(request, 'activities/unified_form.html', {
@@ -287,6 +332,7 @@ def unified_create(request):
                 activity_date=None,
                 question=main_question,  
                 reference_material=request.POST.get('reference_material', ''),
+                youtube_references=youtube_references,
                 conditions=request.POST.get('conditions', ''),
                 char_limit=legacy_char_limit,
                 limit_type=limit_type,
@@ -470,6 +516,9 @@ def unified_update(request, activity_id):
 
         try:
             limit_type, min_length, max_length, limit_count, legacy_char_limit = parse_character_limit(request.POST)
+            youtube_references = activity.youtube_references
+            if 'youtube_references' in request.POST:
+                youtube_references = parse_youtube_references(request.POST['youtube_references'])
         except ValueError as exc:
             messages.error(request, str(exc))
             return render(request, 'activities/unified_form.html', {
@@ -527,6 +576,7 @@ def unified_update(request, activity_id):
             activity.question = new_question
         
         activity.reference_material = request.POST.get('reference_material', '')
+        activity.youtube_references = youtube_references
         activity.conditions = request.POST.get('conditions', '')
         
         activity.limit_type = limit_type

@@ -732,6 +732,11 @@
         border-radius: 12px;
         touch-action: manipulation;
     }
+    .youtube-preview-container {
+        background: #000;
+        border-radius: 12px;
+        overflow: hidden;
+    }
     .pdf-preview-close {
         box-sizing: border-box;
         width: 36px;
@@ -1300,6 +1305,7 @@
                                         <div class="typing-main-guide p-2 p-md-3 mb-2 text-center">
                                             <div id="typingGuideCurrent" class="typing-guide-flow" aria-label="타자 칠 흐름">-</div>
                                         </div>
+                                        {% include 'activities/_youtube_references.html' %}
                                     </div>
                                 </div>
                             </div>
@@ -1328,6 +1334,7 @@
         </div>
         {% elif activity.is_notebook %}
         <div class="col-12 d-flex flex-column h-100 notebook-shell{% if activity.note_template == 'MANUSCRIPT' %} is-manuscript{% endif %}" style="--note-paper: {{ activity.note_background_hex }};">
+            {% include 'activities/_youtube_references.html' %}
             <form id="answerForm" method="post" class="h-100 d-flex flex-column">
                 {% csrf_token %}
                 <input type="hidden" name="is_submit" id="isSubmitField" value="false">
@@ -1412,6 +1419,7 @@
                     </button>
                     {% endfor %}
                 {% endif %}
+                {% include 'activities/_youtube_references.html' %}
             </div>
 
             <!-- 작성 조건 및 분량 -->
@@ -1527,6 +1535,11 @@
                 <!-- PDF.js viewer iframe -->
                 <div id="previewContainer" class="w-100 h-100" style="display: none;">
                     <iframe id="previewFrame" class="pdf-preview-frame" src="about:blank" title="PDF 참고자료"></iframe>
+                </div>
+                <div id="youtubePreviewContainer" class="youtube-preview-container w-100 h-100" hidden>
+                    <iframe id="youtubePreviewFrame" class="pdf-preview-frame" src="about:blank" title="YouTube 참고 영상"
+                            sandbox="allow-scripts allow-same-origin"
+                            allow="encrypted-media" referrerpolicy="strict-origin-when-cross-origin"></iframe>
                 </div>
                 
                 <!-- 2. 이미지를 위한 컨테이너 -->
@@ -1783,7 +1796,8 @@
 
         const isFullscreen = document.fullscreenElement || document.webkitFullscreenElement;
         const isTabActive = !document.hidden;
-        const iframeFocused = document.activeElement === document.getElementById('previewFrame');
+        const iframeFocused = document.activeElement === document.getElementById('previewFrame')
+            || document.activeElement === document.getElementById('youtubePreviewFrame');
         const interactionGraceActive = Date.now() < modalInteractionGraceUntil;
 
         return Boolean(isFullscreen && isTabActive && (iframeFocused || interactionGraceActive));
@@ -4422,11 +4436,20 @@
     const previewMinimizeIcon = document.getElementById('previewMinimizeIcon');
     const previewResetButton = document.getElementById('previewResetButton');
     const previewFrame = document.getElementById('previewFrame');
+    const youtubePreviewFrame = document.getElementById('youtubePreviewFrame');
+    const youtubePreviewContainer = document.getElementById('youtubePreviewContainer');
     const previewZoomControls = document.getElementById('previewZoomControls');
     const previewZoomButtons = previewZoomControls.querySelectorAll('button');
     const previewZoomLabel = document.getElementById('previewZoomLabel');
     let previewRestoreHeight = null;
     let previewPointerAction = null;
+    let youtubePreviewUrl = '';
+
+    function clearYoutubePreview() {
+        youtubePreviewUrl = '';
+        youtubePreviewContainer.hidden = true;
+        youtubePreviewFrame.src = 'about:blank';
+    }
 
     previewZoomButtons.forEach((button) => {
         button.addEventListener('click', () => {
@@ -4454,9 +4477,9 @@
     function constrainPreviewRect(rect) {
         const viewport = getPreviewViewport();
         const minimumWidth = Math.min(300, viewport.width - 16);
-        const minimumHeight = filePreviewDialog.classList.contains('is-minimized') ? 68 : 200;
+        const minimumHeight = filePreviewDialog.classList.contains('is-minimized') ? 68 : (youtubePreviewUrl ? 300 : 200);
         const width = Math.max(minimumWidth, Math.min(rect.width, viewport.width - 16));
-        const height = Math.max(minimumHeight, Math.min(rect.height, viewport.height - 16));
+        const height = Math.min(viewport.height - 16, Math.max(minimumHeight, rect.height));
 
         return {
             left: Math.max(8, Math.min(rect.left, viewport.width - width - 8)),
@@ -4513,6 +4536,7 @@
                 width: rect.width,
                 height: previewRestoreHeight
             }));
+            if (youtubePreviewUrl) youtubePreviewFrame.src = youtubePreviewUrl;
             return;
         }
 
@@ -4522,6 +4546,7 @@
         previewMinimizeButton.setAttribute('aria-expanded', 'false');
         previewMinimizeButton.setAttribute('title', '복원');
         previewMinimizeIcon.className = 'bi bi-arrows-angle-expand';
+        if (youtubePreviewUrl) youtubePreviewFrame.src = 'about:blank';
     }
 
     function startPreviewPointerAction(event, action) {
@@ -4629,6 +4654,7 @@
         event.preventDefault();
         event.stopPropagation();
         resetPreviewDialog();
+        if (youtubePreviewUrl && youtubePreviewFrame.src === 'about:blank') youtubePreviewFrame.src = youtubePreviewUrl;
     });
     window.addEventListener('resize', constrainCurrentPreviewDialog);
 
@@ -4647,6 +4673,7 @@
         const errorDiv = document.getElementById('previewError');
         const title = document.getElementById('previewTitle');
 
+        clearYoutubePreview();
         title.innerText = filename;
         previewContainer.style.display = 'none';
         imgContainer.style.setProperty('display', 'none', 'important');
@@ -4669,14 +4696,35 @@
             errorDiv.style.setProperty('display', 'flex', 'important');
         }
 
-        const modalElement = document.getElementById('filePreviewModal');
-        const myModal = bootstrap.Modal.getOrCreateInstance(modalElement, {
+        showReferencePreview();
+    }
+
+    function showReferencePreview() {
+        const myModal = bootstrap.Modal.getOrCreateInstance(filePreviewModal, {
             backdrop: false,
             focus: false,
             keyboard: true
         });
         myModal.show();
     }
+
+    document.querySelectorAll('[data-youtube-video-id]').forEach((button) => {
+        button.addEventListener('click', () => {
+            const videoId = button.dataset.youtubeVideoId;
+            if (!/^[A-Za-z0-9_-]{11}$/.test(videoId)) return;
+            document.getElementById('previewTitle').textContent = button.dataset.youtubeTitle;
+            document.getElementById('previewContainer').style.display = 'none';
+            document.getElementById('previewImageContainer').style.setProperty('display', 'none', 'important');
+            document.getElementById('previewError').style.setProperty('display', 'none', 'important');
+            previewZoomControls.hidden = true;
+            previewFrame.src = 'about:blank';
+            youtubePreviewUrl = `https://www.youtube-nocookie.com/embed/${videoId}?autoplay=0&fs=0&playsinline=1&rel=0`;
+            youtubePreviewFrame.title = button.dataset.youtubeTitle;
+            youtubePreviewFrame.src = youtubePreviewUrl;
+            youtubePreviewContainer.hidden = false;
+            showReferencePreview();
+        });
+    });
 
     window.addEventListener('message', function (event) {
         if (event.origin !== window.location.origin || event.source !== previewFrame.contentWindow) return;
@@ -4704,6 +4752,7 @@
         is_modal_active = false;
         modalInteractionGraceUntil = 0;
         document.getElementById('previewFrame').setAttribute('src', 'about:blank');
+        clearYoutubePreview();
     });
 
     /* 9. 서버 로그 전송 (AJAX) */

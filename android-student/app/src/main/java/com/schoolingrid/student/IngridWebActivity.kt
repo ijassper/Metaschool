@@ -282,6 +282,15 @@ class IngridWebActivity : Activity() {
             ): Boolean {
                 val uri = request.url
                 if (uri.scheme == "https" && isIngridHost(uri.host)) return false
+                if (!request.isForMainFrame) {
+                    // Reference players stay inside the exam WebView and cannot launch external apps.
+                    val examPage = view.url?.let(Uri::parse)
+                    val isExamPage = examPage?.let {
+                        it.scheme == "https" && isIngridHost(it.host) && it.path.orEmpty().startsWith(EXAM_PATH_PREFIX)
+                    } == true
+                    return !(isExamPage && uri.scheme == "https" && uri.host == "www.youtube-nocookie.com" &&
+                        YOUTUBE_EMBED_PATH.matches(uri.path.orEmpty()))
+                }
                 if (uri.scheme == "http" || uri.scheme == "https") {
                     if (kioskModeActive || awaitingCapturePermission) {
                         Toast.makeText(
@@ -1178,6 +1187,7 @@ class IngridWebActivity : Activity() {
         private const val PROFILE_SETTINGS_PATH = "/accounts/profile-settings"
         private const val ACTIVITIES_PATH_PREFIX = "/activities/"
         private const val EXAM_PATH_PREFIX = "/activities/take/"
+        private val YOUTUBE_EMBED_PATH = Regex("/embed/[A-Za-z0-9_-]{11}")
         private const val CAPTURE_SCOPE_FULL_DISPLAY = "FULL_DISPLAY"
         private const val CAPTURE_SCOPE_APP_ONLY = "APP_ONLY"
         private const val CAPTURE_SCOPE_SECURE_APP = "SECURE_APP"
