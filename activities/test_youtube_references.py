@@ -49,6 +49,13 @@ class ActivityYoutubeReferenceTests(TestCase):
         self.assertNotContains(response, activity.youtube_references[0]['url'])
 
         self.client.force_login(teacher)
+        detail = self.client.get(reverse('activity_detail', args=[activity.pk]))
+        self.assertContains(detail, 'data-detail-youtube-id="M7lc1UVf-VE"')
+        self.assertContains(detail, 'Class video')
+        self.assertContains(detail, '응시 시작')
+        self.assertContains(detail, '감독 모드')
+        self.assertContains(detail, '작성 분량')
+        self.assertNotContains(detail, '수업 일시')
         update_url = reverse('unified_update', args=[activity.pk])
         self.assertContains(self.client.get(update_url), 'Class video')
         self.assertEqual(self.client.post(update_url, {**fields, 'youtube_references': '[]'}).status_code, 302)

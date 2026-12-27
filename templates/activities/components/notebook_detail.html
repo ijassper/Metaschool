@@ -29,6 +29,8 @@
                 <div class="notebook-guide">{{ activity.question|default:"자유롭게 수업 내용을 기록하세요." }}</div>
             </section>
 
+            {% include 'activities/components/activity_youtube_detail.html' %}
+
             <section class="glass-card">
                 <div class="d-flex justify-content-between align-items-center mb-3">
                     <h2 class="content-title mb-0">
@@ -54,6 +56,10 @@
                         <span class="notebook-setting-value">{{ activity.section|default:"-" }}</span>
                     </div>
                     <div class="notebook-setting">
+                        <span class="notebook-setting-label">작성 시작</span>
+                        <span class="notebook-setting-value">{{ activity.start_time|localtime|date:"Y.m.d H:i"|default:"-" }}</span>
+                    </div>
+                    <div class="notebook-setting">
                         <span class="notebook-setting-label">작성 기한</span>
                         <span class="notebook-setting-value">{{ activity.deadline|localtime|date:"Y.m.d H:i"|default:"-" }}</span>
                     </div>
@@ -64,6 +70,24 @@
                     <div class="notebook-setting">
                         <span class="notebook-setting-label">응시 환경</span>
                         <span class="notebook-setting-value">{{ activity.get_exam_mode_display }}</span>
+                    </div>
+                    <div class="notebook-setting">
+                        <span class="notebook-setting-label">감독 모드</span>
+                        <span class="notebook-setting-value">{% if activity.proctor_mode %}사용{% else %}사용 안 함{% endif %}</span>
+                    </div>
+                    {% if activity.proctor_mode %}
+                    <div class="notebook-setting">
+                        <span class="notebook-setting-label">감독 녹화 범위</span>
+                        <span class="notebook-setting-value">{{ activity.get_proctor_capture_scope_display }}</span>
+                    </div>
+                    <div class="notebook-setting">
+                        <span class="notebook-setting-label">화면 수신</span>
+                        <span class="notebook-setting-value">{% if activity.proctor_capture_enabled %}허용{% else %}중지{% endif %}</span>
+                    </div>
+                    {% endif %}
+                    <div class="notebook-setting">
+                        <span class="notebook-setting-label">작성 분량</span>
+                        <span class="notebook-setting-value">{{ activity.character_limit_label }}</span>
                     </div>
                     <div class="notebook-setting">
                         <span class="notebook-setting-label">노트 양식</span>

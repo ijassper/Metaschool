@@ -34,8 +34,14 @@
         font-size: 1rem;
     }
     
-    .info-label { font-size: 0.85rem; color: #666; font-weight: 600; width: 90px; display: inline-block; }
+    .info-label { font-size: 0.85rem; color: #666; font-weight: 600; display: inline-block; }
     .info-value { font-size: 0.9rem; color: #111; font-weight: 700; }
+    .activity-summary { display: grid; grid-template-columns: minmax(88px, auto) minmax(0, 1fr); gap: 14px 12px; margin: 0; align-items: start; }
+    .activity-summary dd { margin: 0; overflow-wrap: anywhere; }
+    .reference-video-btn { display: flex; align-items: center; gap: .75rem; width: 100%; padding: .8rem 1rem; border: 1px solid #e3d9e8; border-radius: 14px; background: #fff; text-align: left; color: #563969; }
+    .reference-video-btn:hover, .reference-video-btn:focus-visible { border-color: var(--ingrid-primary); color: var(--ingrid-primary); }
+    .reference-video-btn .video-title { min-width: 0; flex: 1; overflow-wrap: anywhere; font-weight: 700; }
+    .reference-video-frame { width: 100%; height: 100%; border: 0; border-radius: 12px; background: #000; }
     
     /* AI/기타 중요 내용 섹션 강조 */
     .highlight-card { background: rgba(255, 249, 219, 0.8); border: 1px solid #FFEC99; }
@@ -93,8 +99,8 @@
             </span>
             <h1 class="fw-extrabold" style="letter-spacing: -1.5px; color: #2D3436; font-size: 2.8rem;">{{ activity.title }}</h1>
             <p class="text-secondary fw-bold fs-5">{{ activity.section }}</p>
-            <div class="d-flex gap-2 mt-3">
-                <span class="badge rounded-pill bg-success px-3 py-2 shadow-sm">{{ activity.status_text }}</span>
+            <div class="d-flex flex-wrap gap-2 mt-3">
+                <span class="badge rounded-pill {% if activity.status_code == 'ONGOING' or activity.status_code == 'FORCE_OPEN' %}bg-success{% elif activity.status_code == 'SCHEDULED' %}bg-primary{% else %}bg-secondary{% endif %} px-3 py-2 shadow-sm">{{ activity.status_text }}</span>
                 <span class="badge rounded-pill bg-danger px-3 py-2 shadow-sm">{{ activity.get_exam_mode_display }}</span>
             </div>
         </div>
@@ -116,10 +122,12 @@
                 </div>
 
                 <!-- 2. 참고 자료 (row=10 적용) -->
+                {% if config.show_reference_materials or activity.reference_material %}
                 <div class="glass-card">
                     <h5 class="content-title"><i class="bi bi-info-circle-fill me-2 text-info"></i> 참고 자료</h5>
                     <div class="content-body-lg">{% if activity.reference_material %}{{ activity.reference_material }}{% else %}등록된 참고 자료가 없습니다.{% endif %}</div>
                 </div>
+                {% endif %}
                 
                 <!-- 3. 첨부 파일 -->
                 {% if activity.attachment or activity.files.all %}
@@ -134,7 +142,7 @@
                                 <i class="bi bi-file-earmark-check me-2 text-warning fs-5"></i>
                                 <!-- 파일명 클릭 시 새 탭에서 열기 -->
                                 <a href="javascript:void(0);" 
-                                onclick="previewFile('{{ activity.attachment.url }}', '{{ activity.filename }}')" 
+                                onclick="previewFile('{{ activity.attachment.url|escapejs }}', '{{ activity.filename|escapejs }}')"
                                 class="small fw-bold text-truncate text-dark text-decoration-none">
                                     {{ activity.filename }} <i class="bi bi-search ms-1 text-muted" style="font-size: 0.7rem;"></i>
                                 </a>
@@ -151,7 +159,7 @@
                                 <i class="bi {% if '.pdf' in f.filename|lower %}bi-file-earmark-pdf text-danger{% elif '.hwp' in f.filename|lower %}bi-file-earmark-word text-primary{% else %}bi-file-earmark-image text-success{% endif %} me-2 fs-5"></i>
                                 <!-- 파일명 클릭 시 새 탭에서 열기 -->
                                 <a href="javascript:void(0);" 
-                                onclick="previewFile('{{ f.file.url }}', '{{ f.filename }}')" 
+                                onclick="previewFile('{{ f.file.url|escapejs }}', '{{ f.filename|escapejs }}')"
                                 class="small fw-bold text-truncate text-dark text-decoration-none">
                                     {{ f.filename }} <i class="bi bi-search ms-1 text-muted" style="font-size: 0.7rem;"></i>
                                 </a>
@@ -164,34 +172,49 @@
                 </div>
                 {% endif %}
 
+                {% include 'activities/components/activity_youtube_detail.html' %}
+
+                {% if config.show_writing_rules or activity.conditions %}
                 <!-- 4. 작성 조건 (row=10 적용) -->
                 <div class="glass-card">
                     <h5 class="content-title"><i class="bi bi-check-all me-2 text-warning"></i> 작성 조건</h5>
                     <div class="content-body-lg">{{ activity.conditions|default:"특별한 작성 조건이 없습니다." }}</div>
                 </div>
+                {% endif %}
             </div>
 
             <!-- [오른쪽 영역] 요약 및 기타 중요 내용 -->
             <div class="col-lg-4">
                 <!-- 섹션 1: 활동 요약 (평가 문항 카드와 나란히 보임) -->
-                <div class="glass-card" style="min-height: 430px;">
+                <div class="glass-card">
                     <h5 class="fw-bold mb-4"><i class="bi bi-list-stars me-2 text-primary"></i> 활동 요약</h5>
-                    <div class="mb-4">
-                        <span class="info-label">수업 일시</span>
-                        <span class="info-value">{{ activity.activity_date|localtime|date:"Y-m-d H:i"|default:"-" }}</span>
-                    </div>
-                    <div class="mb-4">
-                        <span class="info-label">제출 기한</span>
-                        <span class="info-value text-danger">{{ activity.deadline|localtime|date:"Y-m-d H:i"|default:"-" }}</span>
-                    </div>
-                    <div class="mb-4">
-                        <span class="info-label">수정 허용</span>
-                        <span class="info-value">{% if activity.allow_edit_after_submission %}<span class="text-primary fw-bold">허용</span>{% else %}<span class="text-danger fw-bold">불가</span>{% endif %}</span>
-                    </div>
-                    <div class="mb-4">
-                        <span class="info-label">권장 분량</span>
-                        <span class="info-value">{{ activity.character_limit_label }}</span>
-                    </div>
+                    <dl class="activity-summary">
+                        <dt class="info-label">응시 시작</dt>
+                        <dd class="info-value">{{ activity.start_time|localtime|date:"Y-m-d H:i"|default:"-" }}</dd>
+                        <dt class="info-label">제출 기한</dt>
+                        <dd class="info-value text-danger">{{ activity.deadline|localtime|date:"Y-m-d H:i"|default:"-" }}</dd>
+                        <dt class="info-label">응시 환경</dt>
+                        <dd class="info-value">{{ activity.get_exam_mode_display }}</dd>
+                        <dt class="info-label">제출 후 수정</dt>
+                        <dd class="info-value">{% if activity.allow_edit_after_submission %}<span class="text-primary">허용</span>{% else %}<span class="text-danger">불가</span>{% endif %}</dd>
+                        <dt class="info-label">감독 모드</dt>
+                        <dd class="info-value">{% if activity.proctor_mode %}사용{% else %}사용 안 함{% endif %}</dd>
+                        {% if activity.proctor_mode %}
+                        <dt class="info-label">감독 녹화 범위</dt>
+                        <dd class="info-value">{{ activity.get_proctor_capture_scope_display }}</dd>
+                        <dt class="info-label">화면 수신</dt>
+                        <dd class="info-value">{% if activity.proctor_capture_enabled %}허용{% else %}중지{% endif %}</dd>
+                        {% endif %}
+                        <dt class="info-label">작성 분량</dt>
+                        <dd class="info-value">{{ activity.character_limit_label }}</dd>
+                        {% if activity.typing_type %}
+                        <dt class="info-label">타자 연습 유형</dt><dd class="info-value">{{ activity.get_typing_type_display }}</dd>
+                        <dt class="info-label">연습 위치</dt><dd class="info-value">{{ activity.get_typing_position_display|default:"-" }}</dd>
+                        <dt class="info-label">연습 수준</dt><dd class="info-value">{{ activity.get_typing_level_display|default:"-" }}</dd>
+                        <dt class="info-label">활동 시간</dt><dd class="info-value">{{ activity.duration|default:"-" }}분</dd>
+                        <dt class="info-label">화면 키보드</dt><dd class="info-value">{{ activity.show_keyboard|yesno:"표시,숨김" }}</dd>
+                        {% endif %}
+                    </dl>
                 </div>
 
                 <!-- 섹션 3: 기타 중요 내용 (AI 분석용) -->
@@ -281,6 +304,9 @@
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body p-4 pt-2">
+                <div id="detailYoutubePreview" class="w-100 h-100" hidden>
+                    <iframe id="detailYoutubeFrame" class="reference-video-frame" src="about:blank" title="YouTube 참고 영상" sandbox="allow-scripts allow-same-origin" allow="encrypted-media" referrerpolicy="strict-origin-when-cross-origin"></iframe>
+                </div>
                 <!-- PDF/웹 문서를 위한 iframe -->
                 <div id="previewContainer" class="w-100 h-100" style="display: none;">
                     <embed id="previewEmbed" src="" type="application/pdf" width="100%" height="100%" style="border-radius: 12px;">
@@ -324,6 +350,9 @@
         // 초기화
         title.innerText = filename;
         downloadBtn.href = url;
+        downloadBtn.hidden = false;
+        document.getElementById('detailYoutubePreview').hidden = true;
+        document.getElementById('detailYoutubeFrame').src = 'about:blank';
         
         // UI 숨김 처리
         previewContainer.style.display = 'none';
@@ -349,8 +378,31 @@
         }
 
         // 모달 띄우기
-        const myModal = new bootstrap.Modal(document.getElementById('filePreviewModal'));
+        const myModal = bootstrap.Modal.getOrCreateInstance(document.getElementById('filePreviewModal'));
         myModal.show();
     }
+
+    document.querySelectorAll('[data-detail-youtube-id]').forEach((button) => {
+        button.addEventListener('click', () => {
+            const videoId = button.dataset.detailYoutubeId;
+            if (!/^[A-Za-z0-9_-]{11}$/.test(videoId)) return;
+            const frame = document.getElementById('detailYoutubeFrame');
+            document.getElementById('previewTitle').textContent = button.dataset.detailYoutubeTitle;
+            document.getElementById('previewContainer').style.display = 'none';
+            document.getElementById('previewEmbed').removeAttribute('src');
+            document.getElementById('previewImageContainer').style.setProperty('display', 'none', 'important');
+            document.getElementById('previewError').style.setProperty('display', 'none', 'important');
+            document.getElementById('previewDownloadBtn').hidden = true;
+            frame.title = button.dataset.detailYoutubeTitle;
+            frame.src = `https://www.youtube-nocookie.com/embed/${videoId}?autoplay=0&fs=0&playsinline=1&rel=0`;
+            document.getElementById('detailYoutubePreview').hidden = false;
+            bootstrap.Modal.getOrCreateInstance(document.getElementById('filePreviewModal')).show();
+        });
+    });
+    document.getElementById('filePreviewModal').addEventListener('hidden.bs.modal', () => {
+        document.getElementById('detailYoutubeFrame').src = 'about:blank';
+        document.getElementById('previewEmbed').removeAttribute('src');
+        document.getElementById('previewImg').removeAttribute('src');
+    });
 </script>
 {% endblock %}
