@@ -67,7 +67,7 @@ class IngridWebActivity : Activity() {
     private var captureActive = false
     private var screenLockedCaptureStopped = false
     private var awaitingCapturePermission = false
-    private var kioskModeActive = false
+    @Volatile private var kioskModeActive = false
     private var kioskExpected = false
     private var pinningLossReported = false
     private var authenticatedScreenshotProtectionActive = false
@@ -88,7 +88,8 @@ class IngridWebActivity : Activity() {
     private var finalSubmissionInProgress = false
     private var finalSubmissionBackedUp = false
     private var pageLoading = false
-    private var activityInForeground = false
+    @Volatile private var activityInForeground = false
+    @Volatile private var examWindowHasFocus = false
     private var updateCheckInFlight = false
     private var lastUpdateCheckAt = 0L
     private var pendingUpdate: AvailableUpdate? = null
@@ -516,6 +517,11 @@ class IngridWebActivity : Activity() {
         pendingCameraUri = null
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        examWindowHasFocus = hasFocus
+    }
+
     override fun onStop() {
         activityInForeground = false
         returningFromBackground = true
@@ -701,6 +707,12 @@ class IngridWebActivity : Activity() {
             examMode: String,
         ) {
             beginScreenCapture(uploadUrl, eventUrl, csrfToken, studentName, captureScope, examMode)
+        }
+
+        @JavascriptInterface
+        fun isExamWindowActive(): Boolean {
+            return activityInForeground && examWindowHasFocus && kioskModeActive &&
+                getSystemService(ActivityManager::class.java).lockTaskModeState != ActivityManager.LOCK_TASK_MODE_NONE
         }
 
         @JavascriptInterface

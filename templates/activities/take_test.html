@@ -737,6 +737,33 @@
         border-radius: 12px;
         overflow: hidden;
     }
+    .is-youtube-preview .modal-content {
+        border: 1px solid #d8b9e2 !important;
+    }
+    .is-youtube-preview .modal-header {
+        display: grid;
+        grid-template-columns: minmax(108px, 1fr) minmax(0, 2fr) minmax(108px, 1fr);
+        align-items: center;
+        background: linear-gradient(135deg, #fff0f7, #f0e6f7);
+        border-bottom: 1px solid #d8b9e2 !important;
+    }
+    .is-youtube-preview .modal-title {
+        grid-column: 2;
+        text-align: center;
+        color: var(--ingrid-primary);
+    }
+    .is-youtube-preview .modal-header > .d-flex {
+        grid-column: 3;
+        justify-self: end;
+        margin-left: 0 !important;
+    }
+    .is-youtube-preview .pdf-preview-tool,
+    .is-youtube-preview .pdf-preview-close {
+        width: 32px;
+    }
+    .is-youtube-preview .modal-body {
+        padding-bottom: 48px !important;
+    }
     .pdf-preview-close {
         box-sizing: border-box;
         width: 36px;
@@ -775,6 +802,26 @@
         border-right: 3px solid rgba(73, 80, 87, 0.75);
         border-bottom: 3px solid rgba(73, 80, 87, 0.75);
         border-radius: 0 0 4px 0;
+    }
+    .is-youtube-preview .pdf-resize-handle {
+        right: 6px;
+        bottom: 4px;
+        display: grid;
+        place-items: center;
+        border-radius: 12px;
+        background: var(--ingrid-gradient);
+        color: #fff;
+        box-shadow: 0 3px 10px rgba(142, 68, 173, .35);
+    }
+    .is-youtube-preview .pdf-resize-handle::after {
+        position: static;
+        width: 16px;
+        height: 16px;
+        border: 0;
+        border-right: 3px solid currentColor;
+        border-bottom: 3px solid currentColor;
+        box-shadow: 4px 4px 0 -2px #fff;
+        border-radius: 0;
     }
     .resizable-modal.is-minimized {
         height: 68px !important;
@@ -1791,16 +1838,21 @@
     let proctorClockTimer = null;
     let proctorUploadInFlight = false;
 
-    function isPdfModalInteractionActive() {
+    function isNativeExamWindowActive() {
+        if (!IS_INGRID_ANDROID_APP || typeof window.IngridAndroid.isExamWindowActive !== 'function') return false;
+        return window.IngridAndroid.isExamWindowActive() === true;
+    }
+
+    function isReferenceModalInteractionActive() {
         if (!is_modal_active) return false;
+        if (document.hidden || filePreviewDialog.classList.contains('is-minimized')) return false;
+        const hasNativeWindowCheck = IS_INGRID_ANDROID_APP && typeof window.IngridAndroid.isExamWindowActive === 'function';
+        if (hasNativeWindowCheck) return isNativeExamWindowActive();
 
         const isFullscreen = document.fullscreenElement || document.webkitFullscreenElement;
-        const isTabActive = !document.hidden;
-        const iframeFocused = document.activeElement === document.getElementById('previewFrame')
-            || document.activeElement === document.getElementById('youtubePreviewFrame');
+        const iframeFocused = document.activeElement === previewFrame || document.activeElement === youtubePreviewFrame;
         const interactionGraceActive = Date.now() < modalInteractionGraceUntil;
-
-        return Boolean(isFullscreen && isTabActive && (iframeFocused || interactionGraceActive));
+        return Boolean((isFullscreen || IS_INGRID_ANDROID_APP) && (iframeFocused || interactionGraceActive));
     }
     
     // 보안 모드 변수
@@ -3447,14 +3499,12 @@
             const isFullscreen = document.fullscreenElement || document.webkitFullscreenElement;
             const isTabActive = !document.hidden;
 
-            if (isPdfModalInteractionActive()) return;
-
-            if (!isFullscreen) {
-                sendLog('OUT'); // [기록] 전체화면 해제
-                lockScreen("전체 화면 모드가 해제되었습니다. 다시 복귀해 주세요.");
-            } else if (!isTabActive) {
+            if (!isTabActive) {
                 sendLog('OUT'); // [기록] 탭 전환
                 lockScreen("브라우저 탭을 이탈하였습니다. 시험지 보안을 위해 화면을 차단합니다.");
+            } else if (!isFullscreen && !isNativeExamWindowActive() && !isReferenceModalInteractionActive()) {
+                sendLog('OUT'); // [기록] 전체화면 해제
+                lockScreen("전체 화면 모드가 해제되었습니다. 다시 복귀해 주세요.");
             }
         };
 
@@ -3465,10 +3515,15 @@
         window.addEventListener('blur', () => {
             if (!testStarted || isSubmitting || isStartingExam) return;
             window.setTimeout(() => {
-                if (isPdfModalInteractionActive()) return;
+                if (!testStarted || isSubmitting || isStartingExam) return;
+                if (isReferenceModalInteractionActive()) return;
+                const nativeWindowAvailable = IS_INGRID_ANDROID_APP && typeof window.IngridAndroid.isExamWindowActive === 'function';
+                if (!document.hidden && document.hasFocus() && (nativeWindowAvailable
+                    ? isNativeExamWindowActive()
+                    : (document.fullscreenElement || document.webkitFullscreenElement))) return;
                 sendLog('OUT'); // [기록] 포커스 이탈
                 lockScreen("브라우저 포커스가 이탈되었습니다. 다른 프로그램 사용이 감지되었습니다.");
-            }, 0);
+            }, 150);
         });
     }
 
@@ -4447,6 +4502,7 @@
 
     function clearYoutubePreview() {
         youtubePreviewUrl = '';
+        filePreviewDialog.classList.remove('is-youtube-preview');
         youtubePreviewContainer.hidden = true;
         youtubePreviewFrame.src = 'about:blank';
     }
@@ -4477,7 +4533,7 @@
     function constrainPreviewRect(rect) {
         const viewport = getPreviewViewport();
         const minimumWidth = Math.min(300, viewport.width - 16);
-        const minimumHeight = filePreviewDialog.classList.contains('is-minimized') ? 68 : (youtubePreviewUrl ? 300 : 200);
+        const minimumHeight = filePreviewDialog.classList.contains('is-minimized') ? 68 : (youtubePreviewUrl ? 330 : 200);
         const width = Math.max(minimumWidth, Math.min(rect.width, viewport.width - 16));
         const height = Math.min(viewport.height - 16, Math.max(minimumHeight, rect.height));
 
@@ -4719,6 +4775,7 @@
             previewZoomControls.hidden = true;
             previewFrame.src = 'about:blank';
             youtubePreviewUrl = `https://www.youtube-nocookie.com/embed/${videoId}?autoplay=0&fs=0&playsinline=1&rel=0`;
+            filePreviewDialog.classList.add('is-youtube-preview');
             youtubePreviewFrame.title = button.dataset.youtubeTitle;
             youtubePreviewFrame.src = youtubePreviewUrl;
             youtubePreviewContainer.hidden = false;
