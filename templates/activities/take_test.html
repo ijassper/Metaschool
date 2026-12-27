@@ -660,7 +660,10 @@
     .exam-status-pill.char-over { color:#c92a2a; background:#fff0f0; }
     .pdf-preview-modal {
         pointer-events: none;
-        z-index: 1060;
+        z-index: 1045;
+    }
+    .pdf-preview-modal.is-open:not([hidden]) {
+        display: block;
     }
     .pdf-preview-modal .resizable-modal {
         position: absolute;
@@ -672,8 +675,8 @@
         min-height: 200px;
         max-width: none;
         margin: 0;
-        resize: both;
-        overflow: hidden;
+        resize: none;
+        overflow: visible;
         pointer-events: auto;
         touch-action: none;
         transform: none !important;
@@ -681,12 +684,17 @@
     .pdf-preview-modal .modal-content {
         width: 100%;
         height: 100%;
-        border-radius: 24px;
+        border: 1px solid #a978b9 !important;
+        border-radius: 12px;
         overflow: hidden;
         box-shadow: 0 18px 48px rgba(33, 37, 41, 0.25);
     }
     .pdf-preview-modal .modal-header {
-        min-height: 68px;
+        min-height: 44px;
+        padding-block: 4px !important;
+        flex-wrap: nowrap;
+        background: linear-gradient(135deg, #fff0f7, #f0e6f7);
+        border-bottom: 1px solid #d8b9e2 !important;
         cursor: move;
         cursor: grab;
         user-select: none;
@@ -698,6 +706,8 @@
     .pdf-preview-modal .modal-title {
         flex: 1 1 auto;
         min-width: 0;
+        text-align: center;
+        color: var(--ingrid-primary);
     }
     .pdf-preview-zoom {
         display: flex;
@@ -711,25 +721,28 @@
         display: none;
     }
     .pdf-preview-zoom button {
-        min-width: 32px;
-        min-height: 40px;
-        padding: 0 5px;
+        min-width: 26px;
+        min-height: 32px;
+        padding: 0 4px;
+        font-size: .8rem;
         touch-action: manipulation;
     }
-    #previewZoomLabel {
-        min-width: 36px;
+    .pdf-preview-zoom-label {
+        min-width: 31px;
         font-size: .8rem;
         text-align: center;
     }
     .pdf-preview-modal .modal-body {
         min-height: 0;
         overflow: hidden;
+        padding: 0 !important;
     }
     .pdf-preview-frame {
         width: 100%;
         height: 100%;
         border: 0;
-        border-radius: 12px;
+        border-radius: 0;
+        display: block;
         touch-action: manipulation;
     }
     .youtube-preview-container {
@@ -738,55 +751,31 @@
     }
     .pdf-preview-modal .resizable-modal.is-youtube-preview {
         min-width: min(240px, calc(100vw - 16px));
-        overflow: visible;
-        resize: none;
-    }
-    .is-youtube-preview .modal-content {
-        border: 1px solid #a978b9 !important;
-        border-radius: 12px;
     }
     .is-youtube-preview .modal-header {
         display: grid;
         grid-template-columns: minmax(100px, 1fr) minmax(0, 2fr) minmax(100px, 1fr);
         align-items: center;
-        min-height: 44px;
-        padding-block: 4px !important;
-        background: linear-gradient(135deg, #fff0f7, #f0e6f7);
-        border-bottom: 1px solid #d8b9e2 !important;
     }
     .is-youtube-preview .modal-title {
         grid-column: 2;
-        text-align: center;
-        color: var(--ingrid-primary);
     }
     .is-youtube-preview .modal-header > .d-flex {
         grid-column: 3;
         justify-self: end;
         margin-left: 0 !important;
     }
-    .is-youtube-preview .pdf-preview-tool,
-    .is-youtube-preview .pdf-preview-close {
-        width: 30px;
-        height: 32px;
-    }
-    .is-youtube-preview .modal-body {
-        padding: 0 !important;
-    }
-    .is-youtube-preview .pdf-preview-frame {
-        display: block;
-        border-radius: 0;
-    }
     .pdf-preview-close {
         box-sizing: border-box;
-        width: 36px;
-        height: 40px;
+        width: 30px;
+        height: 32px;
         padding: 0;
         background-size: 1.25rem;
         flex: 0 0 auto;
     }
     .pdf-preview-tool {
-        width: 38px;
-        height: 40px;
+        width: 30px;
+        height: 32px;
         display: inline-flex;
         align-items: center;
         justify-content: center;
@@ -796,41 +785,27 @@
     }
     .pdf-resize-handle {
         position: absolute;
-        right: 0;
-        bottom: 0;
+        right: -5px;
+        bottom: -5px;
         z-index: 4;
-        width: 44px;
-        height: 44px;
+        width: 18px;
+        height: 18px;
         cursor: nwse-resize;
         touch-action: none;
     }
     .pdf-resize-handle::after {
         content: "";
         position: absolute;
-        right: 9px;
-        bottom: 9px;
-        width: 18px;
-        height: 18px;
-        border-right: 3px solid rgba(73, 80, 87, 0.75);
-        border-bottom: 3px solid rgba(73, 80, 87, 0.75);
-        border-radius: 0 0 4px 0;
-    }
-    .is-youtube-preview .pdf-resize-handle {
-        right: -9px;
-        bottom: -9px;
-        width: 20px;
-        height: 20px;
-        clip-path: polygon(50% 0, 100% 0, 100% 100%, 0 100%, 0 50%, 50% 50%);
-    }
-    .is-youtube-preview .pdf-resize-handle::after {
-        content: none;
+        right: 8px;
+        bottom: 8px;
+        width: 9px;
+        height: 9px;
+        border-right: 2px solid #a978b9;
+        border-bottom: 2px solid #a978b9;
+        filter: drop-shadow(0 0 1px #fff);
+        pointer-events: none;
     }
     .resizable-modal.is-minimized {
-        height: 68px !important;
-        min-height: 68px;
-        resize: none;
-    }
-    .resizable-modal.is-youtube-preview.is-minimized {
         height: 46px !important;
         min-height: 46px;
     }
@@ -1563,14 +1538,15 @@
 </div> -->
 
 <!-- 참고자료 미리보기 모달 (활동 상세페이지와 동일) -->
-<div class="modal fade pdf-preview-modal" id="filePreviewModal" tabindex="-1" aria-hidden="true">
+<template id="referencePreviewTemplate">
+<div class="modal pdf-preview-modal" id="filePreviewModal" role="dialog" aria-modal="false" aria-labelledby="previewTitle" hidden>
     <div class="modal-dialog resizable-modal" id="filePreviewDialog">
         <div class="modal-content border-0">
             <div class="modal-header border-0 px-2 py-2" id="filePreviewDragHandle">
                 <h5 class="modal-title fw-bold text-truncate" id="previewTitle">파일 미리보기</h5>
                 <div class="pdf-preview-zoom ms-1" id="previewZoomControls" role="group" aria-label="PDF 확대 및 축소" hidden>
                     <button type="button" class="btn btn-light border" data-preview-zoom="zoomOut" aria-label="축소" disabled>−</button>
-                    <span id="previewZoomLabel" aria-live="polite">—</span>
+                    <span id="previewZoomLabel" class="pdf-preview-zoom-label" aria-live="polite">—</span>
                     <button type="button" class="btn btn-light border" data-preview-zoom="zoomIn" aria-label="확대" disabled>+</button>
                     <button type="button" class="btn btn-light border" data-preview-zoom="fitWidth" aria-label="너비에 맞춤" disabled>맞춤</button>
                 </div>
@@ -1581,7 +1557,7 @@
                     <button type="button" class="btn btn-light border pdf-preview-tool" id="previewMinimizeButton" aria-label="최소화" aria-expanded="true" aria-controls="filePreviewBody" title="최소화">
                         <i class="bi bi-dash-lg" id="previewMinimizeIcon"></i>
                     </button>
-                    <button type="button" class="btn-close pdf-preview-close" data-bs-dismiss="modal" aria-label="닫기"></button>
+                    <button type="button" class="btn-close pdf-preview-close" data-preview-close aria-label="닫기"></button>
                 </div>
             </div>
             <div class="modal-body p-4 pt-2" id="filePreviewBody">
@@ -1614,6 +1590,7 @@
         <div class="pdf-resize-handle" id="filePreviewResizeHandle" aria-hidden="true"></div>
     </div>
 </div>
+</template>
 
 <!-- 3. 제출 확인 모달 (중앙 정렬) -->
 
@@ -1835,7 +1812,6 @@
     let isSubmitting = false; // 제출/나가기 시 보안 감시 일시 중단 플래그
     let testStarted = false;  // 응시 시작 버튼 클릭 여부
     let isStartingExam = false;
-    let is_modal_active = false;
     let modalInteractionGraceUntil = 0;
     let proctorStream = null;
     let proctorVideo = null;
@@ -1850,13 +1826,14 @@
     }
 
     function isReferenceModalInteractionActive() {
-        if (!is_modal_active) return false;
-        if (document.hidden || filePreviewDialog.classList.contains('is-minimized')) return false;
+        if (document.hidden) return false;
+        const openDialogs = Array.from(document.querySelectorAll('.pdf-preview-modal.is-open .resizable-modal:not(.is-minimized)'));
+        if (!openDialogs.length) return false;
         const hasNativeWindowCheck = IS_INGRID_ANDROID_APP && typeof window.IngridAndroid.isExamWindowActive === 'function';
         if (hasNativeWindowCheck) return isNativeExamWindowActive();
 
         const isFullscreen = document.fullscreenElement || document.webkitFullscreenElement;
-        const iframeFocused = document.activeElement === previewFrame || document.activeElement === youtubePreviewFrame;
+        const iframeFocused = openDialogs.some(dialog => dialog.contains(document.activeElement) && document.activeElement.tagName === 'IFRAME');
         const interactionGraceActive = Date.now() < modalInteractionGraceUntil;
         return Boolean((isFullscreen || IS_INGRID_ANDROID_APP) && (iframeFocused || interactionGraceActive));
     }
@@ -4489,349 +4466,416 @@
     // confirmExit 함수 제거 (모달로 대체됨)
     // function confirmExit() { ... }
 
-    const filePreviewModal = document.getElementById('filePreviewModal');
-    const filePreviewDialog = document.getElementById('filePreviewDialog');
-    const filePreviewDragHandle = document.getElementById('filePreviewDragHandle');
-    const filePreviewResizeHandle = document.getElementById('filePreviewResizeHandle');
-    const previewMinimizeButton = document.getElementById('previewMinimizeButton');
-    const previewMinimizeIcon = document.getElementById('previewMinimizeIcon');
-    const previewResetButton = document.getElementById('previewResetButton');
-    const previewFrame = document.getElementById('previewFrame');
-    const youtubePreviewFrame = document.getElementById('youtubePreviewFrame');
-    const youtubePreviewContainer = document.getElementById('youtubePreviewContainer');
-    const previewZoomControls = document.getElementById('previewZoomControls');
-    const previewZoomButtons = previewZoomControls.querySelectorAll('button');
-    const previewZoomLabel = document.getElementById('previewZoomLabel');
-    let previewRestoreHeight = null;
-    let previewPointerAction = null;
-    let youtubePreviewUrl = '';
+    function createReferencePreview(prefix) {
+        const fragment = document.getElementById('referencePreviewTemplate').content.cloneNode(true);
+        const filePreviewModal = fragment.firstElementChild;
+        const elements = new Map(Array.from(fragment.querySelectorAll('[id]'), element => [element.id, element]));
+        elements.forEach((element, id) => { element.id = `${prefix}-${id}`; });
+        filePreviewModal.setAttribute('aria-labelledby', `${prefix}-previewTitle`);
+        document.body.appendChild(fragment);
+        const getElement = id => elements.get(id);
+        const filePreviewDialog = getElement('filePreviewDialog');
+        const filePreviewDragHandle = getElement('filePreviewDragHandle');
+        const filePreviewResizeHandle = getElement('filePreviewResizeHandle');
+        const previewMinimizeButton = getElement('previewMinimizeButton');
+        const previewMinimizeIcon = getElement('previewMinimizeIcon');
+        const previewResetButton = getElement('previewResetButton');
+        const previewFrame = getElement('previewFrame');
+        const youtubePreviewFrame = getElement('youtubePreviewFrame');
+        const youtubePreviewContainer = getElement('youtubePreviewContainer');
+        const previewZoomControls = getElement('previewZoomControls');
+        const previewZoomButtons = previewZoomControls.querySelectorAll('button');
+        const previewZoomLabel = getElement('previewZoomLabel');
+        let previewRestoreHeight = null;
+        let previewPointerAction = null;
+        let youtubePreviewUrl = '';
+        previewMinimizeButton.setAttribute('aria-controls', `${prefix}-filePreviewBody`);
 
-    function clearYoutubePreview() {
-        youtubePreviewUrl = '';
-        filePreviewDialog.classList.remove('is-youtube-preview');
-        youtubePreviewContainer.hidden = true;
-        youtubePreviewFrame.src = 'about:blank';
-    }
-
-    previewZoomButtons.forEach((button) => {
-        button.addEventListener('click', () => {
-            modalInteractionGraceUntil = Date.now() + 1000;
-            previewFrame.contentWindow.postMessage({
-                type: 'pdf-viewer-zoom-action', action: button.dataset.previewZoom
-            }, window.location.origin);
+        previewZoomButtons.forEach((button) => {
+            button.addEventListener('click', () => {
+                modalInteractionGraceUntil = Date.now() + 1000;
+                previewFrame.contentWindow.postMessage({
+                    type: 'pdf-viewer-zoom-action', action: button.dataset.previewZoom
+                }, window.location.origin);
+            });
         });
-    });
 
-    function getPreviewViewport() {
-        return {
-            width: document.documentElement.clientWidth,
-            height: document.documentElement.clientHeight
-        };
-    }
-
-    function applyPreviewRect(rect) {
-        filePreviewDialog.style.left = `${Math.round(rect.left)}px`;
-        filePreviewDialog.style.top = `${Math.round(rect.top)}px`;
-        filePreviewDialog.style.width = `${Math.round(rect.width)}px`;
-        filePreviewDialog.style.height = `${Math.round(rect.height)}px`;
-    }
-
-    function constrainPreviewRect(rect) {
-        const viewport = getPreviewViewport();
-        const minimumWidth = Math.min(youtubePreviewUrl ? 240 : 300, viewport.width - 16);
-        const minimumHeight = filePreviewDialog.classList.contains('is-minimized')
-            ? (youtubePreviewUrl ? 46 : 68) : (youtubePreviewUrl ? 246 : 200);
-        const width = Math.max(minimumWidth, Math.min(rect.width, viewport.width - 16));
-        const height = Math.min(viewport.height - 16, Math.max(minimumHeight, rect.height));
-
-        return {
-            left: Math.max(8, Math.min(rect.left, viewport.width - width - 8)),
-            top: Math.max(8, Math.min(rect.top, viewport.height - height - 8)),
-            width,
-            height
-        };
-    }
-
-    function resetPreviewDialog() {
-        const viewport = getPreviewViewport();
-        const isLandscapeTablet = viewport.width >= 768 && viewport.width > viewport.height;
-        const width = isLandscapeTablet
-            ? Math.max(360, Math.min(viewport.width * 0.4, 640))
-            : Math.max(300, viewport.width - 24);
-        const height = isLandscapeTablet
-            ? viewport.height - 32
-            : Math.min(viewport.height * 0.76, 760);
-
-        filePreviewDialog.classList.remove('is-minimized');
-        previewMinimizeButton.setAttribute('aria-label', '최소화');
-        previewMinimizeButton.setAttribute('aria-expanded', 'true');
-        previewMinimizeButton.setAttribute('title', '최소화');
-        previewMinimizeIcon.className = 'bi bi-dash-lg';
-        previewRestoreHeight = null;
-        if (youtubePreviewUrl) {
-            const questionPanel = document.querySelector('.exam-question-panel');
-            const questionRect = questionPanel?.getBoundingClientRect();
-            const videoWidth = Math.min(viewport.width - 16, Math.max(240, questionRect?.width || width));
-            const videoHeight = Math.max(200, (videoWidth - 2) * 9 / 16);
-            const headerHeight = filePreviewDragHandle.getBoundingClientRect().height || 44;
-            applyPreviewRect(constrainPreviewRect({
-                left: questionRect?.width ? questionRect.left : 16,
-                top: questionRect?.width ? questionRect.top : 16,
-                width: videoWidth,
-                height: videoHeight + headerHeight + 2,
-            }));
-            return;
+        function getPreviewViewport() {
+            return {
+                width: document.documentElement.clientWidth,
+                height: document.documentElement.clientHeight
+            };
         }
-        applyPreviewRect(constrainPreviewRect({
-            left: isLandscapeTablet ? 16 : (viewport.width - width) / 2,
-            top: isLandscapeTablet ? 16 : Math.max(12, (viewport.height - height) / 2),
-            width,
-            height
-        }));
-    }
 
-    function constrainCurrentPreviewDialog() {
-        if (!filePreviewModal.classList.contains('show')) return;
-        const rect = filePreviewDialog.getBoundingClientRect();
-        applyPreviewRect(constrainPreviewRect(rect));
-    }
+        function applyPreviewRect(rect) {
+            filePreviewDialog.style.left = `${Math.round(rect.left)}px`;
+            filePreviewDialog.style.top = `${Math.round(rect.top)}px`;
+            filePreviewDialog.style.width = `${Math.round(rect.width)}px`;
+            filePreviewDialog.style.height = `${Math.round(rect.height)}px`;
+        }
 
-    function togglePreviewMinimize(event) {
-        event.preventDefault();
-        event.stopPropagation();
-        const rect = filePreviewDialog.getBoundingClientRect();
+        function constrainPreviewRect(rect) {
+            const viewport = getPreviewViewport();
+            const minimumWidth = Math.min(youtubePreviewUrl ? 240 : 300, viewport.width - 16);
+            const minimumHeight = filePreviewDialog.classList.contains('is-minimized')
+                ? 46 : (youtubePreviewUrl ? 246 : 200);
+            const width = Math.max(minimumWidth, Math.min(rect.width, viewport.width - 16));
+            const height = Math.min(viewport.height - 16, Math.max(minimumHeight, rect.height));
 
-        if (filePreviewDialog.classList.contains('is-minimized')) {
+            return {
+                left: Math.max(8, Math.min(rect.left, viewport.width - width - 8)),
+                top: Math.max(8, Math.min(rect.top, viewport.height - height - 8)),
+                width,
+                height
+            };
+        }
+
+        function resetPreviewDialog() {
+            const viewport = getPreviewViewport();
+            const isLandscapeTablet = viewport.width >= 768 && viewport.width > viewport.height;
+            const width = isLandscapeTablet
+                ? Math.max(360, Math.min(viewport.width * 0.4, 640))
+                : Math.max(300, viewport.width - 24);
+            let height = isLandscapeTablet
+                ? viewport.height - 32
+                : Math.min(viewport.height * 0.76, 760);
+
             filePreviewDialog.classList.remove('is-minimized');
             previewMinimizeButton.setAttribute('aria-label', '최소화');
             previewMinimizeButton.setAttribute('aria-expanded', 'true');
             previewMinimizeButton.setAttribute('title', '최소화');
             previewMinimizeIcon.className = 'bi bi-dash-lg';
+            previewRestoreHeight = null;
+            const questionPanel = document.querySelector('.exam-question-panel');
+            const questionRect = questionPanel?.getBoundingClientRect();
+            if (youtubePreviewUrl) {
+                const videoWidth = Math.min(viewport.width - 16, Math.max(240, questionRect?.width || width));
+                const videoHeight = Math.max(200, (videoWidth - 2) * 9 / 16);
+                const headerHeight = filePreviewDragHandle.getBoundingClientRect().height || 44;
+                applyPreviewRect(constrainPreviewRect({
+                    left: questionRect?.width ? questionRect.left : 16,
+                    top: questionRect?.width ? questionRect.top : 16,
+                    width: videoWidth,
+                    height: videoHeight + headerHeight + 2,
+                }));
+                return;
+            }
+            let left = isLandscapeTablet ? 16 : (viewport.width - width) / 2;
+            let top = isLandscapeTablet ? 16 : Math.max(12, (viewport.height - height) / 2);
+            if (questionRect?.width && questionPanel.querySelector('[data-youtube-video-id]')) {
+                if (questionRect.right + 8 + width <= viewport.width - 8) {
+                    left = questionRect.right + 8;
+                } else if (!isLandscapeTablet) {
+                    const videoWidth = Math.min(viewport.width - 16, Math.max(240, questionRect.width));
+                    const belowVideo = Math.max(8, questionRect.top) + Math.max(200, (videoWidth - 2) * 9 / 16) + 54;
+                    if (viewport.height - belowVideo - 8 >= 200) {
+                        top = belowVideo;
+                        height = Math.min(height, viewport.height - top - 8);
+                    }
+                }
+            }
             applyPreviewRect(constrainPreviewRect({
+                left,
+                top,
+                width,
+                height
+            }));
+        }
+
+        function constrainCurrentPreviewDialog() {
+            if (filePreviewModal.hidden) return;
+            const rect = filePreviewDialog.getBoundingClientRect();
+            applyPreviewRect(constrainPreviewRect(rect));
+        }
+
+        function togglePreviewMinimize(event) {
+            event.preventDefault();
+            event.stopPropagation();
+            const rect = filePreviewDialog.getBoundingClientRect();
+
+            if (filePreviewDialog.classList.contains('is-minimized')) {
+                filePreviewDialog.classList.remove('is-minimized');
+                previewMinimizeButton.setAttribute('aria-label', '최소화');
+                previewMinimizeButton.setAttribute('aria-expanded', 'true');
+                previewMinimizeButton.setAttribute('title', '최소화');
+                previewMinimizeIcon.className = 'bi bi-dash-lg';
+                applyPreviewRect(constrainPreviewRect({
+                    left: rect.left,
+                    top: rect.top,
+                    width: rect.width,
+                    height: previewRestoreHeight
+                }));
+                if (youtubePreviewUrl) youtubePreviewFrame.src = youtubePreviewUrl;
+                return;
+            }
+
+            previewRestoreHeight = rect.height;
+            filePreviewDialog.classList.add('is-minimized');
+            previewMinimizeButton.setAttribute('aria-label', '복원');
+            previewMinimizeButton.setAttribute('aria-expanded', 'false');
+            previewMinimizeButton.setAttribute('title', '복원');
+            previewMinimizeIcon.className = 'bi bi-arrows-angle-expand';
+            if (youtubePreviewUrl) youtubePreviewFrame.src = 'about:blank';
+        }
+
+        function startPreviewPointerAction(event, action) {
+            if (event.button !== undefined && event.button !== 0) return;
+            if (action === 'drag' && event.target.closest('button')) return;
+            if (action === 'resize' && filePreviewDialog.classList.contains('is-minimized')) return;
+
+            event.preventDefault();
+            event.stopPropagation();
+            modalInteractionGraceUntil = Date.now() + 1000;
+
+            bringToFront();
+            const rect = filePreviewDialog.getBoundingClientRect();
+            previewPointerAction = {
+                action,
+                pointerId: event.pointerId,
+                startX: event.clientX,
+                startY: event.clientY,
                 left: rect.left,
                 top: rect.top,
                 width: rect.width,
-                height: previewRestoreHeight
-            }));
-            if (youtubePreviewUrl) youtubePreviewFrame.src = youtubePreviewUrl;
-            return;
-        }
-
-        previewRestoreHeight = rect.height;
-        filePreviewDialog.classList.add('is-minimized');
-        previewMinimizeButton.setAttribute('aria-label', '복원');
-        previewMinimizeButton.setAttribute('aria-expanded', 'false');
-        previewMinimizeButton.setAttribute('title', '복원');
-        previewMinimizeIcon.className = 'bi bi-arrows-angle-expand';
-        if (youtubePreviewUrl) youtubePreviewFrame.src = 'about:blank';
-    }
-
-    function startPreviewPointerAction(event, action) {
-        if (event.button !== undefined && event.button !== 0) return;
-        if (action === 'drag' && event.target.closest('button')) return;
-        if (action === 'resize' && filePreviewDialog.classList.contains('is-minimized')) return;
-
-        event.preventDefault();
-        event.stopPropagation();
-        modalInteractionGraceUntil = Date.now() + 1000;
-
-        const rect = filePreviewDialog.getBoundingClientRect();
-        previewPointerAction = {
-            action,
-            pointerId: event.pointerId,
-            startX: event.clientX,
-            startY: event.clientY,
-            left: rect.left,
-            top: rect.top,
-            width: rect.width,
-            height: rect.height
-        };
-        if (event.currentTarget.setPointerCapture) {
-            event.currentTarget.setPointerCapture(event.pointerId);
-        }
-    }
-
-    function movePreviewPointer(event) {
-        if (!previewPointerAction || previewPointerAction.pointerId !== event.pointerId) return;
-        event.preventDefault();
-        event.stopPropagation();
-
-        const deltaX = event.clientX - previewPointerAction.startX;
-        const deltaY = event.clientY - previewPointerAction.startY;
-        const nextRect = previewPointerAction.action === 'drag'
-            ? {
-                left: previewPointerAction.left + deltaX,
-                top: previewPointerAction.top + deltaY,
-                width: previewPointerAction.width,
-                height: previewPointerAction.height
+                height: rect.height
+            };
+            if (event.currentTarget.setPointerCapture) {
+                event.currentTarget.setPointerCapture(event.pointerId);
             }
-            : {
-                left: previewPointerAction.left,
-                top: previewPointerAction.top,
-                width: previewPointerAction.width + deltaX,
-                height: previewPointerAction.height + deltaY
-            };
-
-        applyPreviewRect(constrainPreviewRect(nextRect));
-    }
-
-    function endPreviewPointer(event) {
-        if (!previewPointerAction || previewPointerAction.pointerId !== event.pointerId) return;
-        event.preventDefault();
-        event.stopPropagation();
-        previewPointerAction = null;
-    }
-
-    filePreviewDragHandle.addEventListener('pointerdown', function (event) {
-        startPreviewPointerAction(event, 'drag');
-    });
-    filePreviewResizeHandle.addEventListener('pointerdown', function (event) {
-        startPreviewPointerAction(event, 'resize');
-    });
-    [filePreviewDragHandle, filePreviewResizeHandle].forEach(function (element) {
-        element.addEventListener('pointermove', movePreviewPointer);
-        element.addEventListener('pointerup', endPreviewPointer);
-        element.addEventListener('pointercancel', endPreviewPointer);
-    });
-    if (!window.PointerEvent) {
-        function asPreviewTouchPointer(event) {
-            const touch = event.touches[0] || event.changedTouches[0];
-            return {
-                button: 0,
-                pointerId: 'touch',
-                clientX: touch.clientX,
-                clientY: touch.clientY,
-                target: event.target,
-                currentTarget: event.currentTarget,
-                preventDefault: function () { event.preventDefault(); },
-                stopPropagation: function () { event.stopPropagation(); }
-            };
         }
 
-        filePreviewDragHandle.addEventListener('touchstart', function (event) {
-            startPreviewPointerAction(asPreviewTouchPointer(event), 'drag');
-        }, { passive: false });
-        filePreviewResizeHandle.addEventListener('touchstart', function (event) {
-            startPreviewPointerAction(asPreviewTouchPointer(event), 'resize');
-        }, { passive: false });
+        function movePreviewPointer(event) {
+            if (!previewPointerAction || previewPointerAction.pointerId !== event.pointerId) return;
+            event.preventDefault();
+            event.stopPropagation();
+
+            const deltaX = event.clientX - previewPointerAction.startX;
+            const deltaY = event.clientY - previewPointerAction.startY;
+            const nextRect = previewPointerAction.action === 'drag'
+                ? {
+                    left: previewPointerAction.left + deltaX,
+                    top: previewPointerAction.top + deltaY,
+                    width: previewPointerAction.width,
+                    height: previewPointerAction.height
+                }
+                : {
+                    left: previewPointerAction.left,
+                    top: previewPointerAction.top,
+                    width: previewPointerAction.width + deltaX,
+                    height: previewPointerAction.height + deltaY
+                };
+
+            applyPreviewRect(constrainPreviewRect(nextRect));
+        }
+
+        function endPreviewPointer(event) {
+            if (!previewPointerAction || previewPointerAction.pointerId !== event.pointerId) return;
+            event.preventDefault();
+            event.stopPropagation();
+            previewPointerAction = null;
+        }
+
+        filePreviewDragHandle.addEventListener('pointerdown', function (event) {
+            startPreviewPointerAction(event, 'drag');
+        });
+        filePreviewResizeHandle.addEventListener('pointerdown', function (event) {
+            startPreviewPointerAction(event, 'resize');
+        });
         [filePreviewDragHandle, filePreviewResizeHandle].forEach(function (element) {
-            element.addEventListener('touchmove', function (event) {
-                movePreviewPointer(asPreviewTouchPointer(event));
-            }, { passive: false });
-            element.addEventListener('touchend', function (event) {
-                endPreviewPointer(asPreviewTouchPointer(event));
-            }, { passive: false });
-            element.addEventListener('touchcancel', function (event) {
-                endPreviewPointer(asPreviewTouchPointer(event));
-            }, { passive: false });
+            element.addEventListener('pointermove', movePreviewPointer);
+            element.addEventListener('pointerup', endPreviewPointer);
+            element.addEventListener('pointercancel', endPreviewPointer);
         });
-    }
-    previewMinimizeButton.addEventListener('click', togglePreviewMinimize);
-    previewResetButton.addEventListener('click', function (event) {
-        event.preventDefault();
-        event.stopPropagation();
-        resetPreviewDialog();
-        if (youtubePreviewUrl && youtubePreviewFrame.src === 'about:blank') youtubePreviewFrame.src = youtubePreviewUrl;
-    });
-    window.addEventListener('resize', constrainCurrentPreviewDialog);
+        if (!window.PointerEvent) {
+            function asPreviewTouchPointer(event) {
+                const touch = event.touches[0] || event.changedTouches[0];
+                return {
+                    button: 0,
+                    pointerId: 'touch',
+                    clientX: touch.clientX,
+                    clientY: touch.clientY,
+                    target: event.target,
+                    currentTarget: event.currentTarget,
+                    preventDefault: function () { event.preventDefault(); },
+                    stopPropagation: function () { event.stopPropagation(); }
+                };
+            }
 
-    if (window.ResizeObserver) {
-        const previewResizeObserver = new ResizeObserver(function () {
-            window.requestAnimationFrame(constrainCurrentPreviewDialog);
+            filePreviewDragHandle.addEventListener('touchstart', function (event) {
+                startPreviewPointerAction(asPreviewTouchPointer(event), 'drag');
+            }, { passive: false });
+            filePreviewResizeHandle.addEventListener('touchstart', function (event) {
+                startPreviewPointerAction(asPreviewTouchPointer(event), 'resize');
+            }, { passive: false });
+            [filePreviewDragHandle, filePreviewResizeHandle].forEach(function (element) {
+                element.addEventListener('touchmove', function (event) {
+                    movePreviewPointer(asPreviewTouchPointer(event));
+                }, { passive: false });
+                element.addEventListener('touchend', function (event) {
+                    endPreviewPointer(asPreviewTouchPointer(event));
+                }, { passive: false });
+                element.addEventListener('touchcancel', function (event) {
+                    endPreviewPointer(asPreviewTouchPointer(event));
+                }, { passive: false });
+            });
+        }
+        previewMinimizeButton.addEventListener('click', togglePreviewMinimize);
+        previewResetButton.addEventListener('click', function (event) {
+            event.preventDefault();
+            event.stopPropagation();
+            resetPreviewDialog();
+            positionBesideOtherPreview();
+            if (youtubePreviewUrl && youtubePreviewFrame.src === 'about:blank') youtubePreviewFrame.src = youtubePreviewUrl;
         });
-        previewResizeObserver.observe(filePreviewDialog);
-    }
+        window.addEventListener('resize', constrainCurrentPreviewDialog);
 
-    /* 8. 첨부파일 미리보기 통합 함수 */
-    function previewFile(url, filename) {
-        const previewContainer = document.getElementById('previewContainer');
-        const imgContainer = document.getElementById('previewImageContainer');
-        const img = document.getElementById('previewImg');
-        const errorDiv = document.getElementById('previewError');
-        const title = document.getElementById('previewTitle');
-
-        clearYoutubePreview();
-        title.innerText = filename;
-        previewContainer.style.display = 'none';
-        imgContainer.style.setProperty('display', 'none', 'important');
-        errorDiv.style.setProperty('display', 'none', 'important');
-
-        const ext = filename.split('.').pop().toLowerCase();
-        previewZoomControls.hidden = ext !== 'pdf';
-        previewZoomLabel.textContent = '—';
-        previewZoomButtons.forEach((button) => { button.disabled = true; });
-        if (['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(ext)) {
-            img.src = url;
-            imgContainer.style.setProperty('display', 'flex', 'important');
-        } else if (ext === 'pdf') {
-            is_modal_active = true;
-            modalInteractionGraceUntil = Date.now() + 1000;
-            const viewerUrl = "{% url 'pdf_viewer' %}?controls=header&file=" + encodeURIComponent(url);
-            previewFrame.setAttribute('src', viewerUrl);
-            previewContainer.style.display = 'block';
-        } else {
-            errorDiv.style.setProperty('display', 'flex', 'important');
+        if (window.ResizeObserver) {
+            const previewResizeObserver = new ResizeObserver(function () {
+                window.requestAnimationFrame(constrainCurrentPreviewDialog);
+            });
+            previewResizeObserver.observe(filePreviewDialog);
         }
 
-        showReferencePreview();
-    }
+        function previewFile(url, filename) {
+            const previewContainer = getElement('previewContainer');
+            const imgContainer = getElement('previewImageContainer');
+            const img = getElement('previewImg');
+            const errorDiv = getElement('previewError');
+            const title = getElement('previewTitle');
 
-    function showReferencePreview() {
-        resetPreviewDialog();
-        const myModal = bootstrap.Modal.getOrCreateInstance(filePreviewModal, {
-            backdrop: false,
-            focus: false,
-            keyboard: true
-        });
-        myModal.show();
-    }
+            previewFrame.src = 'about:blank';
+            img.removeAttribute('src');
+            title.innerText = filename;
+            previewContainer.style.display = 'none';
+            imgContainer.style.setProperty('display', 'none', 'important');
+            errorDiv.style.setProperty('display', 'none', 'important');
 
-    document.querySelectorAll('[data-youtube-video-id]').forEach((button) => {
-        button.addEventListener('click', () => {
-            const videoId = button.dataset.youtubeVideoId;
+            const ext = filename.split('.').pop().toLowerCase();
+            previewZoomControls.hidden = ext !== 'pdf';
+            previewZoomLabel.textContent = '—';
+            previewZoomButtons.forEach((button) => { button.disabled = true; });
+            if (['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(ext)) {
+                img.src = url;
+                imgContainer.style.setProperty('display', 'flex', 'important');
+            } else if (ext === 'pdf') {
+                modalInteractionGraceUntil = Date.now() + 1000;
+                const viewerUrl = "{% url 'pdf_viewer' %}?controls=header&file=" + encodeURIComponent(url);
+                previewFrame.setAttribute('src', viewerUrl);
+                previewContainer.style.display = 'block';
+            } else {
+                errorDiv.style.setProperty('display', 'flex', 'important');
+            }
+
+            showReferencePreview();
+        }
+
+        function previewVideo(videoId, title) {
             if (!/^[A-Za-z0-9_-]{11}$/.test(videoId)) return;
-            document.getElementById('previewTitle').textContent = button.dataset.youtubeTitle;
-            document.getElementById('previewContainer').style.display = 'none';
-            document.getElementById('previewImageContainer').style.setProperty('display', 'none', 'important');
-            document.getElementById('previewError').style.setProperty('display', 'none', 'important');
+            getElement('previewTitle').textContent = title;
+            getElement('previewContainer').style.display = 'none';
+            getElement('previewImageContainer').style.setProperty('display', 'none', 'important');
+            getElement('previewError').style.setProperty('display', 'none', 'important');
             previewZoomControls.hidden = true;
             previewFrame.src = 'about:blank';
             youtubePreviewUrl = `https://www.youtube-nocookie.com/embed/${videoId}?autoplay=0&fs=0&playsinline=1&rel=0`;
             filePreviewDialog.classList.add('is-youtube-preview');
-            youtubePreviewFrame.title = button.dataset.youtubeTitle;
+            youtubePreviewFrame.title = title;
             youtubePreviewFrame.src = youtubePreviewUrl;
             youtubePreviewContainer.hidden = false;
             showReferencePreview();
-        });
-    });
+        }
 
-    window.addEventListener('message', function (event) {
-        if (event.origin !== window.location.origin || event.source !== previewFrame.contentWindow) return;
-        if (event.data?.type === 'pdf-viewer-interaction') {
+        function bringToFront() {
+            document.querySelectorAll('.pdf-preview-modal.is-open').forEach(modal => {
+                modal.style.zIndex = modal === filePreviewModal ? '1046' : '1045';
+            });
             modalInteractionGraceUntil = Date.now() + 1000;
         }
-        if (event.data?.type === 'pdf-viewer-zoom-state' && !previewZoomControls.hidden) {
-            const percent = event.data.percent;
-            previewZoomLabel.textContent = `${percent}%`;
-            previewZoomButtons.forEach((button) => {
-                button.disabled = (button.dataset.previewZoom === 'zoomOut' && percent <= 50)
-                    || (button.dataset.previewZoom === 'zoomIn' && percent >= 300);
-            });
+
+        function positionBesideOtherPreview() {
+            const other = Array.from(document.querySelectorAll('.pdf-preview-modal.is-open'))
+                .find(modal => modal !== filePreviewModal);
+            if (!other) return;
+            const viewport = getPreviewViewport();
+            const rect = filePreviewDialog.getBoundingClientRect();
+            const otherRect = other.querySelector('.resizable-modal').getBoundingClientRect();
+            const overlaps = rect.left < otherRect.right && rect.right > otherRect.left
+                && rect.top < otherRect.bottom && rect.bottom > otherRect.top;
+            if (!overlaps) return;
+            const gap = 8;
+            let left = rect.left;
+            let top = rect.top;
+            if (otherRect.right + gap + rect.width <= viewport.width - gap) {
+                left = otherRect.right + gap;
+            } else if (otherRect.left - gap - rect.width >= gap) {
+                left = otherRect.left - gap - rect.width;
+            } else if (otherRect.bottom + gap + rect.height <= viewport.height - gap) {
+                top = otherRect.bottom + gap;
+            } else if (otherRect.top - gap - rect.height >= gap) {
+                top = otherRect.top - gap - rect.height;
+            } else {
+                top = otherRect.top + 54;
+            }
+            applyPreviewRect(constrainPreviewRect({left, top, width: rect.width, height: rect.height}));
         }
-    });
-    filePreviewModal.addEventListener('shown.bs.modal', function () {
-        is_modal_active = true;
-        modalInteractionGraceUntil = Date.now() + 1000;
-        resetPreviewDialog();
-        document.body.classList.remove('modal-open');
-        document.body.style.removeProperty('overflow');
-        document.body.style.removeProperty('padding-right');
-    });
-    filePreviewModal.addEventListener('hidden.bs.modal', function () {
-        is_modal_active = false;
-        modalInteractionGraceUntil = 0;
-        document.getElementById('previewFrame').setAttribute('src', 'about:blank');
-        clearYoutubePreview();
+
+        function showReferencePreview() {
+            filePreviewModal.hidden = false;
+            filePreviewModal.classList.add('is-open');
+            resetPreviewDialog();
+            positionBesideOtherPreview();
+            bringToFront();
+        }
+
+        function closeReferencePreview() {
+            filePreviewModal.hidden = true;
+            filePreviewModal.classList.remove('is-open');
+            previewPointerAction = null;
+            previewFrame.src = 'about:blank';
+            youtubePreviewFrame.src = 'about:blank';
+            youtubePreviewUrl = '';
+            getElement('previewImg').removeAttribute('src');
+            modalInteractionGraceUntil = 0;
+        }
+
+        filePreviewDialog.addEventListener('pointerdown', bringToFront, true);
+        filePreviewDialog.addEventListener('focusin', bringToFront);
+        filePreviewModal.querySelector('[data-preview-close]').addEventListener('click', closeReferencePreview);
+        filePreviewModal.addEventListener('keydown', function (event) {
+            if (event.key === 'Escape') {
+                event.stopPropagation();
+                closeReferencePreview();
+            }
+        });
+
+        window.addEventListener('message', function (event) {
+            if (event.origin !== window.location.origin || event.source !== previewFrame.contentWindow) return;
+            if (event.data?.type === 'pdf-viewer-interaction') {
+                modalInteractionGraceUntil = Date.now() + 1000;
+            }
+            if (event.data?.type === 'pdf-viewer-zoom-state' && !previewZoomControls.hidden) {
+                const percent = event.data.percent;
+                previewZoomLabel.textContent = `${percent}%`;
+                previewZoomButtons.forEach((button) => {
+                    button.disabled = (button.dataset.previewZoom === 'zoomOut' && percent <= 50)
+                        || (button.dataset.previewZoom === 'zoomIn' && percent >= 300);
+                });
+            }
+        });
+        return {previewFile, previewVideo};
+    }
+
+    const fileReferencePreview = createReferencePreview('file');
+    const videoReferencePreview = createReferencePreview('video');
+
+    /* 8. 첨부파일 미리보기 */
+    function previewFile(url, filename) {
+        fileReferencePreview.previewFile(url, filename);
+    }
+    document.querySelectorAll('[data-youtube-video-id]').forEach(button => {
+        button.addEventListener('click', () => {
+            videoReferencePreview.previewVideo(button.dataset.youtubeVideoId, button.dataset.youtubeTitle);
+        });
     });
 
     /* 9. 서버 로그 전송 (AJAX) */
