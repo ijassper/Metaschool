@@ -734,18 +734,23 @@
     }
     .youtube-preview-container {
         background: #000;
-        border-radius: 12px;
         overflow: hidden;
     }
+    .pdf-preview-modal .resizable-modal.is-youtube-preview {
+        min-width: min(240px, calc(100vw - 16px));
+        overflow: visible;
+        resize: none;
+    }
     .is-youtube-preview .modal-content {
-        border: 1px solid #d8b9e2 !important;
+        border: 1px solid #a978b9 !important;
+        border-radius: 12px;
     }
     .is-youtube-preview .modal-header {
         display: grid;
-        grid-template-columns: minmax(108px, 1fr) minmax(0, 2fr) minmax(108px, 1fr);
+        grid-template-columns: minmax(100px, 1fr) minmax(0, 2fr) minmax(100px, 1fr);
         align-items: center;
-        min-height: 56px;
-        padding-block: 6px !important;
+        min-height: 44px;
+        padding-block: 4px !important;
         background: linear-gradient(135deg, #fff0f7, #f0e6f7);
         border-bottom: 1px solid #d8b9e2 !important;
     }
@@ -761,10 +766,15 @@
     }
     .is-youtube-preview .pdf-preview-tool,
     .is-youtube-preview .pdf-preview-close {
-        width: 32px;
+        width: 30px;
+        height: 32px;
     }
     .is-youtube-preview .modal-body {
-        padding-bottom: 48px !important;
+        padding: 0 !important;
+    }
+    .is-youtube-preview .pdf-preview-frame {
+        display: block;
+        border-radius: 0;
     }
     .pdf-preview-close {
         box-sizing: border-box;
@@ -806,31 +816,14 @@
         border-radius: 0 0 4px 0;
     }
     .is-youtube-preview .pdf-resize-handle {
-        right: 6px;
-        bottom: 4px;
-        color: #fff;
-    }
-    .is-youtube-preview .pdf-resize-handle::before {
-        content: "";
-        position: absolute;
-        right: 2px;
-        bottom: 2px;
-        width: 34px;
-        height: 34px;
-        border-radius: 10px;
-        background: var(--ingrid-gradient);
-        box-shadow: 0 2px 7px rgba(142, 68, 173, .3);
+        right: -9px;
+        bottom: -9px;
+        width: 20px;
+        height: 20px;
+        clip-path: polygon(50% 0, 100% 0, 100% 100%, 0 100%, 0 50%, 50% 50%);
     }
     .is-youtube-preview .pdf-resize-handle::after {
-        right: 12px;
-        bottom: 12px;
-        width: 12px;
-        height: 12px;
-        border: 0;
-        border-right: 2px solid currentColor;
-        border-bottom: 2px solid currentColor;
-        box-shadow: 3px 3px 0 -1px #fff;
-        border-radius: 0;
+        content: none;
     }
     .resizable-modal.is-minimized {
         height: 68px !important;
@@ -838,8 +831,8 @@
         resize: none;
     }
     .resizable-modal.is-youtube-preview.is-minimized {
-        height: 58px !important;
-        min-height: 58px;
+        height: 46px !important;
+        min-height: 46px;
     }
     .resizable-modal.is-minimized .modal-body,
     .resizable-modal.is-minimized .pdf-resize-handle {
@@ -1614,11 +1607,11 @@
                     <!-- <p class="text-muted">아래 다운로드 버튼을 눌러 확인해 주세요.</p> -->
                 </div>
             </div>
-            <div class="pdf-resize-handle" id="filePreviewResizeHandle" aria-hidden="true"></div>
             <!-- <div class="modal-footer border-0 p-3">
                 <a id="previewDownloadBtn" href="" download class="btn btn-dark rounded-pill px-5">파일 다운로드</a>
             </div> -->
         </div>
+        <div class="pdf-resize-handle" id="filePreviewResizeHandle" aria-hidden="true"></div>
     </div>
 </div>
 
@@ -4545,9 +4538,9 @@
 
     function constrainPreviewRect(rect) {
         const viewport = getPreviewViewport();
-        const minimumWidth = Math.min(300, viewport.width - 16);
+        const minimumWidth = Math.min(youtubePreviewUrl ? 240 : 300, viewport.width - 16);
         const minimumHeight = filePreviewDialog.classList.contains('is-minimized')
-            ? (youtubePreviewUrl ? 58 : 68) : (youtubePreviewUrl ? 330 : 200);
+            ? (youtubePreviewUrl ? 46 : 68) : (youtubePreviewUrl ? 246 : 200);
         const width = Math.max(minimumWidth, Math.min(rect.width, viewport.width - 16));
         const height = Math.min(viewport.height - 16, Math.max(minimumHeight, rect.height));
 
@@ -4575,6 +4568,20 @@
         previewMinimizeButton.setAttribute('title', '최소화');
         previewMinimizeIcon.className = 'bi bi-dash-lg';
         previewRestoreHeight = null;
+        if (youtubePreviewUrl) {
+            const questionPanel = document.querySelector('.exam-question-panel');
+            const questionRect = questionPanel?.getBoundingClientRect();
+            const videoWidth = Math.min(viewport.width - 16, Math.max(240, questionRect?.width || width));
+            const videoHeight = Math.max(200, (videoWidth - 2) * 9 / 16);
+            const headerHeight = filePreviewDragHandle.getBoundingClientRect().height || 44;
+            applyPreviewRect(constrainPreviewRect({
+                left: questionRect?.width ? questionRect.left : 16,
+                top: questionRect?.width ? questionRect.top : 16,
+                width: videoWidth,
+                height: videoHeight + headerHeight + 2,
+            }));
+            return;
+        }
         applyPreviewRect(constrainPreviewRect({
             left: isLandscapeTablet ? 16 : (viewport.width - width) / 2,
             top: isLandscapeTablet ? 16 : Math.max(12, (viewport.height - height) / 2),
@@ -4770,6 +4777,7 @@
     }
 
     function showReferencePreview() {
+        resetPreviewDialog();
         const myModal = bootstrap.Modal.getOrCreateInstance(filePreviewModal, {
             backdrop: false,
             focus: false,
