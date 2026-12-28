@@ -1103,7 +1103,18 @@ class CourseNotebookPeriodReviewTests(TestCase):
         self.assertIn('estimated_usd=0.00210000', logs.output[0])
         config.assert_called_once_with('GOOGLE_API_KEY')
         body = gemini.call_args.kwargs['json']
-        self.assertIn('표준 모범 수업노트', body['systemInstruction']['parts'][0]['text'])
+        prompt = body['systemInstruction']['parts'][0]['text']
+        self.assertIn('표준 모범 수업노트', prompt)
+        self.assertIn('\n'.join([
+            '1. 운영 목적',
+            ' 가. 학생 역량 강화',
+            '   1) 자기주도적 학습',
+            '     가) 개인별 학습 활동',
+            '       (1) 기초 학습 활동',
+            '         (가) 세부 활동 내용',
+            '           ① 실천 과제',
+            '             ㉮ 세부 실천 사항',
+        ]), prompt)
         self.assertIn('수업 필기', body['contents'][0]['parts'][0]['text'])
         self.assertNotIn('다른 과목 필기', str(body))
         self.assertNotIn('브라우저에서 변경한 지시', str(body))
