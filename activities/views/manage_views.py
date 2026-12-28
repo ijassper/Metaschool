@@ -180,6 +180,33 @@ def unified_create(request):
     # 1. URL 파라미터에서 정보 가져오기
     cat_code = request.GET.get('category', 'ESSAY')
     sub_menu = request.GET.get('sub', '과목별 수행평가')
+
+    if request.method == 'GET' and 'reuse' in request.GET:
+        previous = Activity.objects.filter(
+            teacher=request.user, category=cat_code, sub_category=sub_menu,
+        )
+        source_id = request.GET['reuse']
+        if not source_id:
+            rows = previous.order_by('-created_at', '-pk').values('id', 'section', 'title')
+            return JsonResponse({'items': list(rows)})
+        if not re.fullmatch(r'[0-9]{1,18}', source_id):
+            return JsonResponse({'error': '잘못된 활동 번호입니다.'}, status=400)
+
+        # 새 배정의 대상, 일정, 첨부파일 및 제출 기록은 복사하지 않는다.
+        fields = (
+            'section', 'title', 'exam_mode', 'allow_edit_after_submission',
+            'proctor_mode', 'proctor_capture_scope', 'question', 'reference_material',
+            'youtube_references', 'conditions', 'char_limit', 'achievement_standard',
+            'evaluation_elements', 'q1_title', 'q2_title', 'q3_title',
+            'note_template', 'note_background', 'typing_type', 'typing_position',
+            'typing_level', 'duration', 'show_keyboard', 'target_data',
+        )
+        source = get_object_or_404(previous, pk=source_id)
+        data = {field: getattr(source, field) for field in fields}
+        limited = source.limit_type != 'NONE'
+        data['min_len'] = source.min_length if limited else ''
+        data['max_len'] = source.max_length if limited and source.max_length < 99999 else ''
+        return JsonResponse(data)
     
     # 메뉴별 설정 가져오기
     config = get_form_config(sub_menu)

@@ -1,0 +1,111 @@
+<div class="modal fade" id="reuseActivityModal" tabindex="-1" aria-labelledby="reuseHeading" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content rounded-5 overflow-hidden" style="background:rgba(255,255,255,.95);backdrop-filter:blur(10px)">
+            <div class="modal-header border-0 bg-white px-4">
+                <h5 class="modal-title fw-bold" id="reuseHeading" style="color:#8E44AD">
+                    <i class="bi bi-search me-2"></i>{{ sub_menu }} 불러오기
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="닫기"></button>
+            </div>
+            <div class="modal-body p-4">
+                <input type="search" class="form-control rounded-pill px-4 py-3 mb-3" aria-label="이름 또는 주제 검색" placeholder="이름 또는 주제로 검색">
+                <div class="row mx-0 py-3 rounded-3 fw-bold" style="background:#E9E2FF">
+                    <div class="col-6">{{ config.basic.section }}</div>
+                    <div class="col-6">{{ config.basic.title }}</div>
+                </div>
+                <div class="list-group list-group-flush" id="reuseRows"></div>
+                <div role="status" class="text-center text-secondary mt-3"></div>
+            </div>
+            <div class="modal-footer border-0 bg-white justify-content-start px-4 small text-secondary">
+                선택하면 입력한 내용과 설정이 바뀝니다. 평가 대상, 응시 기간, 첨부파일은 유지됩니다.
+            </div>
+        </div>
+    </div>
+</div>
+<script>
+(() => {
+    const modal = document.getElementById('reuseActivityModal');
+    const search = modal.querySelector('input');
+    const rows = modal.querySelector('#reuseRows');
+    const status = modal.querySelector('[role="status"]');
+    const form = document.getElementById('unifiedForm');
+    let items = [];
+    let pending;
+
+    function applyActivity(data) {
+        data.allow_edit_after_submission = data.allow_edit_after_submission ? 'True' : 'False';
+        data.show_keyboard = data.show_keyboard ? 'on' : 'off';
+        data.youtube_references = JSON.stringify(data.youtube_references || []);
+        for (const field of form.elements) {
+            if (!Object.hasOwn(data, field.name)) continue;
+            const value = data[field.name] ?? '';
+            if (field.type === 'radio') {
+                if (field.value !== String(value)) continue;
+                field.checked = true;
+            } else if (field.type === 'checkbox') {
+                field.checked = value === true || value === 'on';
+            } else {
+                field.value = value;
+            }
+            field.dispatchEvent(new Event('input', {bubbles:true}));
+            field.dispatchEvent(new Event('change', {bubbles:true}));
+        }
+    }
+
+    function filterRows() {
+        const query = search.value.trim().toLowerCase();
+        rows.replaceChildren();
+        for (const item of items) {
+            if (!((item.section || '') + ' ' + item.title).toLowerCase().includes(query)) continue;
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'list-group-item list-group-item-action d-flex px-0 py-3 text-break';
+            for (const text of [item.section, item.title]) {
+                const cell = document.createElement('span');
+                cell.className = 'col-6 px-3';
+                cell.textContent = text || '—';
+                button.append(cell);
+            }
+            button.firstChild.classList.add('fw-bold', 'text-primary');
+            button.onclick = () => load(item.id);
+            rows.append(button);
+        }
+        status.textContent = !items.length ? '이 메뉴에 만든 평가/활동이 없습니다.' :
+            rows.childElementCount ? '총 ' + rows.childElementCount + '건' : '검색 결과가 없습니다.';
+    }
+
+    async function load(id = '') {
+        pending?.abort();
+        pending = new AbortController();
+        const {signal} = pending;
+        const url = new URL(location.href);
+        url.searchParams.set('reuse', id);
+        status.textContent = '불러오는 중…';
+        try {
+            const response = await fetch(url, {signal, cache:'no-store'});
+            if (!response.ok) throw new Error();
+            const data = await response.json();
+            if (signal.aborted) return;
+            if (id) {
+                applyActivity(data);
+                bootstrap.Modal.getInstance(modal).hide();
+            } else {
+                items = data.items;
+                filterRows();
+            }
+        } catch {
+            if (!signal.aborted) status.textContent = '불러오지 못했습니다. 다시 시도해 주세요.';
+        }
+    }
+
+    search.addEventListener('input', filterRows);
+    modal.addEventListener('shown.bs.modal', () => {
+        search.value = '';
+        search.focus();
+        items = [];
+        rows.replaceChildren();
+        load();
+    });
+    modal.addEventListener('hide.bs.modal', () => pending?.abort());
+})();
+</script>
