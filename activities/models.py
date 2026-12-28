@@ -1520,3 +1520,28 @@ class AIUsageLog(models.Model):
 
     def __str__(self):
         return f'{self.teacher} · {self.operation} · {self.total_tokens}'
+
+
+class ActivityChatRoom(models.Model):
+    activity = models.ForeignKey(Activity, on_delete=models.CASCADE, related_name='chat_rooms')
+    mode = models.CharField(max_length=8, choices=[('direct', '교사학생 1:1'), ('group', '모둠별')])
+    label = models.CharField(max_length=100)
+    group_number = models.PositiveIntegerField(default=1)
+    members = models.ManyToManyField(Student, related_name='activity_chat_rooms')
+    allow_files = models.BooleanField(default=False)
+    archived = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class ActivityChatMessage(models.Model):
+    room = models.ForeignKey(ActivityChatRoom, on_delete=models.CASCADE, related_name='messages')
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    author_label = models.CharField(max_length=100)
+    body = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    filename = models.CharField(max_length=180, blank=True)
+    # 공개 MEDIA_URL로 접근할 수 없도록 권한을 검사하는 뷰에서만 제공한다.
+    attachment = models.BinaryField(null=True, blank=True)
+
+    class Meta:
+        indexes = [models.Index(fields=['room', 'id'], name='chat_room_cursor')]

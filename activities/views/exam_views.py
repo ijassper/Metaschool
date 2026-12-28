@@ -491,6 +491,7 @@ def open_proctor_capture_session(activity, student):
 
 
 def build_exam_context(request, activity, question, answer=None, exam_started=False, student=None):
+    from .chat_views import student_room
     security_state = update_exam_security_session(request, activity)
     is_copy_locked = security_state['is_copy_protected']
     exam_mode = activity.exam_mode
@@ -517,6 +518,7 @@ def build_exam_context(request, activity, question, answer=None, exam_started=Fa
         'notebook_pages': notebook_pages,
         'answer_id': answer.id if answer else '',
         'answer_server_version': answer_server_version(answer),
+        'chat_room': student_room(activity, student or (answer.student if answer else None)),
         'exam_started': exam_started,
         'entry_action_url': 're_enter_exam' if answer and answer.submitted_at else 'start_exam',
         'exam_mode': exam_mode,

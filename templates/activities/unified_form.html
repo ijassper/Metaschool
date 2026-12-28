@@ -329,6 +329,7 @@
                     </div>
                 </div>
             </div>
+            {% include 'activities/_chat_settings.html' %}
         </div>
 
         <div class="card form-section-card p-4 mb-4 bg-{{ cat_code }}">
@@ -413,6 +414,7 @@
                 <div class="col-md-6"><label class="fw-bold mb-2 d-block">감독 모드</label><div class="form-check form-switch py-3"><input class="form-check-input" type="checkbox" role="switch" name="proctor_mode" id="note_proctor_mode" value="on" {% if form_data.proctor_mode == 'on' or not form_data and activity.proctor_mode %}checked{% endif %}><label class="form-check-label fw-bold" for="note_proctor_mode">학생 답안 페이지 모니터링 및 녹화</label></div><small class="text-muted"><i class="bi bi-display me-1"></i>학생 앱 화면을 기록하며 오디오는 수집하지 않습니다. 폐쇄형은 화면 고정·캡처 차단, 개방형 복사금지는 캡처 차단이 적용됩니다.</small>{% include 'activities/_proctor_scope.html' with proctor_prefix='note' %}</div>
                 <div class="col-12"><label class="fw-bold mb-2">응시 기간</label><div class="row g-2 align-items-center"><div class="col-md-auto exam-period-field"><input type="text" id="start_time_picker" name="start_time" class="form-control p-3 border-0 shadow-sm" value="{% if form_data.start_time %}{{ form_data.start_time }}{% elif activity.start_time %}{{ activity.start_time|localtime|date:'Y. m. d. H:i' }}{% endif %}" placeholder="시작 날짜/시간" readonly></div><div class="col-md-auto fw-bold text-secondary exam-period-start-label">부터 응시(예약 발행)</div><div class="col-md-auto exam-period-field"><input type="text" id="deadline_picker" name="deadline" class="form-control p-3 border-0 shadow-sm" value="{% if form_data.deadline %}{{ form_data.deadline }}{% elif activity.deadline %}{{ activity.deadline|localtime|date:'Y. m. d. H:i' }}{% endif %}" placeholder="마감 날짜/시간" readonly></div><div class="col-md-auto fw-bold text-secondary">에 제출 마감(제출 기한)</div></div><small class="text-muted d-block mt-2">비워두면 시작은 현재 시각, 마감은 현재 시각부터 1년 후로 자동 설정됩니다.</small></div>
             </div>
+            {% include 'activities/_chat_settings.html' %}
         </div>
 
         <div class="card form-section-card p-4 mb-4" style="background:#fff8fc">
@@ -588,6 +590,7 @@
                     <small class="text-muted d-block mt-2">비워두면 시작은 현재 시각, 마감은 현재 시각부터 1년 후로 자동 설정됩니다.</small>
                 </div>
             </div>
+            {% include 'activities/_chat_settings.html' %}
         </div>
 
         <!-- [섹션 2] 세부 평가 내용 (표준 공통 레이아웃) -->
@@ -923,6 +926,7 @@
         <input type="hidden" name="category" value="{{ cat_code }}">
         <input type="hidden" name="sub_category" value="{{ sub_menu }}">
     </form>
+    {% include "activities/_chat_setup_modal.html" %}
     {% if action == '생성' %}
         {% include 'activities/_reuse_modal.html' %}
     {% endif %}

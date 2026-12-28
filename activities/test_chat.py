@@ -1,0 +1,131 @@
+import json
+from datetime import timedelta
+
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import TestCase
+from django.urls import reverse
+from django.utils import timezone
+
+from accounts.models import CustomUser, Student
+from .models import Activity
+from .views.chat_views import chat_settings, parse_chat, save_chat
+
+
+class ActivityChatTests(TestCase):
+    def setUp(self):
+        self.teacher = CustomUser.objects.create(username='teacher', email='teacher@example.org', role='TEACHER')
+        self.users = [CustomUser.objects.create(username=str(n), email=f'{n}@example.org', role='STUDENT')
+                      for n in range(3)]
+        self.students = [Student.objects.create(teacher=self.teacher, email=u.email, name=f'학생{i}',
+                         grade=1, class_no=2, number=i) for i, u in enumerate(self.users, 1)]
+        self.ids = [str(s.pk) for s in self.students]
+        self.client.force_login(self.teacher)
+        self.activity = Activity.objects.create(teacher=self.teacher, title='토론', section='국어',
+            sub_category='과목별 수행평가', deadline=timezone.now()+timedelta(days=1), is_active=True)
+        self.activity.target_students.set(self.students)
+
+    def data(self, mode='direct', files=False, assignments=(1, 1, 1)):
+        return {'chat_settings': json.dumps({'mode': mode, 'files': files,
+                'members': dict(zip(self.ids, assignments))}),
+                'selected_students_json': json.dumps(self.ids),
+                'section': '국어', 'title': '질문', 'q1_title': '항목', 'question': '나의 생각'}
+
+    def setup_room(self, *args, **kwargs):
+        save_chat(self.activity, parse_chat(self.data(*args, **kwargs), self.teacher))
+        self.room = self.activity.chat_rooms.get(archived=False, members=self.students[0])
+        self.url = reverse('chat_messages', args=[self.room.pk])
+
+    def test_create_and_edit(self):
+        url = reverse('unified_create')
+        self.assertContains(self.client.get(url), 'id="chatModes"', count=1)
+        response = self.client.post(url, self.data())
+        self.assertEqual(response.status_code, 302)
+        activity = Activity.objects.get(title='질문')
+        self.assertEqual(activity.chat_rooms.count(), 3)
+        self.assertEqual(chat_settings(activity)['members'], dict.fromkeys(self.ids, 1))
+        edit = reverse('unified_update', args=[activity.pk])
+        self.assertContains(self.client.get(edit), 'chatInitial')
+        self.assertEqual(self.client.post(edit, self.data('group', True, (1, 1, 2))).status_code, 302)
+        self.assertEqual(activity.chat_rooms.filter(archived=False).count(), 2)
+        self.assertEqual(activity.chat_rooms.filter(archived=True).count(), 3)
+        self.assertContains(self.client.get(reverse('chat_history', args=[activity.pk])), '1모둠')
+        self.assertContains(self.client.get(reverse('activity_detail', args=[activity.pk])), '채팅 · 기록')
+
+    def test_direct_private_and_history(self):
+        self.setup_room()
+        self.client.force_login(self.users[0])
+        self.assertEqual(self.client.post(self.url, {'body': '질문입니다'}).status_code, 200)
+        self.client.force_login(self.users[1])
+        self.assertEqual(self.client.get(self.url).status_code, 404)
+        self.assertEqual(self.client.post(self.url, {'body': '다른 방'}).status_code, 404)
+        self.client.force_login(self.teacher)
+        msg = self.client.get(self.url).json()['messages'][0]
+        self.assertEqual(msg['body'], '질문입니다')
+        self.assertEqual(self.client.get(self.url, {'after':msg['id']}).json()['messages'], [])
+        self.assertEqual(self.client.post(self.url, {'body':'답변'}).status_code, 200)
+        save_chat(self.activity, [])
+        self.assertEqual(len(self.client.get(self.url).json()['messages']), 2)
+        self.assertEqual(self.client.post(self.url, {'body':'추가'}).status_code, 403)
+        self.client.force_login(self.users[0])
+        self.assertEqual(self.client.get(self.url).status_code, 404)
+
+    def test_group_privacy_and_files(self):
+        self.setup_room('group', True, (1, 1, 2))
+        self.client.force_login(self.users[0])
+        self.assertEqual(self.client.post(self.url, {'file':SimpleUploadedFile('x.pdf', b'bad')}).status_code, 400)
+        self.assertEqual(self.client.post(self.url, {'file':SimpleUploadedFile('note.pdf', b'%PDF-1.4')}).status_code, 200)
+        self.client.force_login(self.users[1])
+        link = self.client.get(self.url).json()['messages'][0]['url']
+        self.assertEqual(self.client.get(link).content, b'%PDF-1.4')
+        self.client.force_login(self.users[2])
+        self.assertEqual(self.client.get(link).status_code, 404)
+        self.assertEqual(self.client.get(self.url).status_code, 404)
+        self.setup_room('group', True, (1, 1, 1))
+        self.assertEqual(self.client.get(self.url).json()['messages'], [])
+        self.assertEqual(self.client.get(link).status_code, 404)
+
+    def test_deadline_and_upload_policy(self):
+        self.setup_room()
+        self.client.force_login(self.users[0])
+        file = SimpleUploadedFile('note.pdf', b'%PDF-1.4')
+        self.assertEqual(self.client.post(self.url, {'file': file}).status_code, 403)
+        self.activity.deadline = timezone.now() - timedelta(seconds=1)
+        self.activity.is_force_open = True
+        self.activity.save()
+        for user in [self.users[0], self.teacher]:
+            self.client.force_login(user)
+            self.assertTrue(self.client.get(self.url).json()['closed'])
+            self.assertEqual(self.client.post(self.url, {'body': '마감 후'}).status_code, 403)
+        self.assertFalse(self.room.messages.exists())
+
+    def test_invalid_roster_and_removed_student(self):
+        data = self.data()
+        data['selected_students_json'] = json.dumps(self.ids[:1])
+        with self.assertRaises(ValueError):
+            parse_chat(data, self.teacher)
+        self.setup_room()
+        self.activity.target_students.remove(self.students[0])
+        self.client.force_login(self.users[0])
+        self.assertEqual(self.client.get(self.url).status_code, 404)
+
+    def test_student_panel_and_teacher_export(self):
+        self.setup_room()
+        self.client.force_login(self.users[0])
+        self.assertContains(self.client.get(reverse('take_test', args=[self.activity.pk])),
+                            'id="studentActivityChat"', count=1)
+        self.client.post(self.url, {'body': '모둠 의견'})
+        self.assertEqual(self.client.get(self.url, {'download': 'txt'}).status_code, 404)
+        self.client.force_login(self.teacher)
+        response = self.client.get(self.url, {'download': 'txt'})
+        self.assertContains(response, '모둠 의견')
+        self.assertIn('attachment', response['Content-Disposition'])
+
+    def test_unselected_student_and_other_teacher(self):
+        self.setup_room('direct', False, (1,))
+        self.client.force_login(self.users[1])
+        self.assertNotContains(self.client.get(reverse('take_test', args=[self.activity.pk])),
+                               'id="studentActivityChat"')
+        other = CustomUser.objects.create(username='other', email='other@example.org', role='TEACHER')
+        self.client.force_login(other)
+        self.assertEqual(self.client.get(self.url).status_code, 404)
+        self.assertEqual(self.client.get(reverse('chat_history', args=[self.activity.pk])).status_code, 404)

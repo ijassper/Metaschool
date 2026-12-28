@@ -1,0 +1,12 @@
+<div class="row mt-4 align-items-center">
+    <div class="col-md-3 text-md-center fw-bold text-secondary border-end">채팅방 개설</div>
+    <div class="col-md-9 px-md-4">
+        <input type="hidden" name="chat_settings" id="chatSettings" value="{{ form_data.chat_settings|default:'{}' }}">
+        <div class="d-flex gap-2 flex-wrap" id="chatModes" role="group" aria-label="채팅방 개설">
+            <button type="button" class="btn btn-light rounded-3 shadow-sm p-3 fw-bold" data-mode="off" aria-pressed="true">개설안함</button>
+            <button type="button" class="btn btn-light rounded-3 shadow-sm p-3 fw-bold" data-mode="direct" aria-haspopup="dialog"><i class="bi bi-person me-2"></i>교사학생 1:1 채팅방</button>
+            <button type="button" class="btn btn-light rounded-3 shadow-sm p-3 fw-bold" data-mode="group" aria-haspopup="dialog"><i class="bi bi-people me-2"></i>모둠별 채팅방</button>
+        </div>
+        <div id="chatSummary" class="small text-secondary mt-2" aria-live="polite"></div>
+    </div>
+</div>

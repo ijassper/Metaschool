@@ -80,6 +80,9 @@
             <i class="bi bi-arrow-left me-1"></i> 목록으로
         </a>
         <div class="d-flex gap-2">
+            {% if activity.chat_rooms.exists %}
+            <a href="{% url 'chat_history' activity.pk %}" class="btn btn-outline-primary rounded-pill px-4 fw-bold"><i class="bi bi-chat-dots me-1"></i>채팅 · 기록</a>
+            {% endif %}
             <a href="{% url 'unified_update' activity.id %}" class="btn btn-primary rounded-pill px-4 shadow-sm fw-bold">수정하기</a>
             <form action="{% url 'unified_delete' activity.id %}" method="POST" onsubmit="return confirm('정말 삭제하시겠습니까?');">
                 {% csrf_token %}<button type="submit" class="btn btn-outline-danger rounded-pill px-4 shadow-sm fw-bold">삭제</button>

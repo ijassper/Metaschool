@@ -1,0 +1,171 @@
+<style>
+#chatModes [aria-pressed=true], #chatSetup .chat-save {background:#7841a2;color:white;border-color:#7841a2}
+#chatSetup .chat-grid {display:grid;grid-template-columns:repeat(auto-fill,minmax(156px,1fr));gap:.55rem}
+#chatSetup .chat-person {background:white;border:1px solid #e6e0ee;border-radius:12px;padding:.7rem;cursor:pointer}
+#chatSetup .chat-person:has(:checked) {background:#f1eaff;border-color:#9565c2}
+#chatSetup .chat-person input {accent-color:#7841a2}
+</style>
+<div class="modal fade" tabindex="-1" id="chatSetup" aria-labelledby="chatSetupTitle">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content rounded-5 overflow-hidden border-0">
+            <div class="modal-header border-0 px-4">
+                <h5 id="chatSetupTitle" class="fw-bold mb-0" style="color:#7841a2"></h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="닫기"></button>
+            </div>
+            <div class="modal-body bg-light p-4">
+                <fieldset class="d-flex flex-wrap align-items-center gap-3 bg-white rounded-4 p-3">
+                    <legend class="float-none w-auto fs-6 fw-bold mb-0">파일 업로드</legend>
+                    <label><input type="radio" name="chatUpload" value="no" checked> 불가능</label>
+                    <label><input type="radio" name="chatUpload" value="yes"> 가능</label>
+                    <small class="text-muted">PDF, PNG, JPG · 파일당 최대 2MB</small>
+                </fieldset>
+                <h6 class="mt-4 fw-bold">채팅 학생 선택</h6>
+                <p class="small text-muted">선택한 학생은 평가 대상에도 추가됩니다. 채팅은 제출 기한까지 가능하며 기록은 교사가 열람할 수 있습니다.</p>
+                <div class="d-flex gap-2 flex-wrap mb-3">
+                    <input type="search" class="form-control rounded-pill flex-grow-1 w-auto" placeholder="학년, 반, 이름 검색" aria-label="채팅 학생 검색">
+                    <button type="button" class="btn btn-outline-secondary rounded-pill" id="useTargets">평가 대상 선택</button>
+                    <button type="button" class="btn btn-outline-secondary rounded-pill" id="clearChat">선택 해제</button>
+                </div>
+                <div id="chatGroups" class="mb-3">
+                    <div class="d-flex flex-wrap gap-2" id="groupTabs"></div>
+                    <small class="text-muted">모둠을 선택하고 학생을 체크하세요. 다른 모둠의 학생을 체크하면 현재 모둠으로 이동합니다.</small>
+                </div>
+                {% for grade in student_tree %}{% for cls in grade.classes %}
+                <section class="mb-3">
+                    <div class="d-flex align-items-center justify-content-between rounded-3 px-3 py-2 mb-2" style="background:#e9e2ff">
+                        <strong>{{ grade.grade }}학년 {{ cls.class_no }}반</strong>
+                        <button type="button" class="btn btn-sm btn-light rounded-pill">표시 학생 선택</button>
+                    </div>
+                    <div class="chat-grid">
+                    {% for s in cls.students %}
+                        <label class="chat-person" data-class="{{ grade.grade }}학년 {{ cls.class_no }}반">
+                            <input type="checkbox" value="{{ s.id }}"> {{ s.number }}번 {{ s.name }}
+                            <small class="d-block text-primary"></small>
+                        </label>
+                    {% endfor %}
+                    </div>
+                </section>
+                {% endfor %}{% empty %}<p>선택 가능한 학생이 없습니다.</p>{% endfor %}
+                <p id="chatNoMatch" hidden>검색 결과가 없습니다.</p>
+            </div>
+            <div class="modal-footer gap-2 border-0">
+                <span class="me-auto small fw-bold" id="chatCount" role="status"></span>
+                <button type="button" class="btn btn-light rounded-pill px-4" data-bs-dismiss="modal">취소</button>
+                <button type="button" class="btn chat-save rounded-pill px-4 fw-bold">설정 완료</button>
+            </div>
+        </div>
+    </div>
+</div>
+{{ chat_initial|json_script:"chatInitial" }}
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    const modal = document.getElementById('chatSetup');
+    const field = document.getElementById('chatSettings');
+    const buttons = document.querySelectorAll('#chatModes button');
+    const search = modal.querySelector('input[type=search]');
+    const people = [...modal.querySelectorAll('input[type=checkbox]')];
+    const save = modal.querySelector('.chat-save');
+    const tabs = modal.querySelector('#groupTabs');
+    const targets = () => [...document.querySelectorAll('input[name=target_students]')];
+    const upload = modal.querySelector('[value=yes]');
+    let current = JSON.parse(document.getElementById('chatInitial').textContent || 'null');
+    if (!current) {
+        try { current = JSON.parse(field.value); } catch { current = {}; }
+    }
+    let mode, members, group, total;
+    function commit(value) {
+        current = value;
+        field.value = JSON.stringify(value);
+        buttons.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === (value.mode || 'off'))));
+        const count = Object.keys(value.members || {}).length;
+        const groups = value.mode === 'group' ? new Set(Object.values(value.members)).size + '개 모둠 · ' : '';
+        document.getElementById('chatSummary').textContent = count
+            ? groups + count + '명 · 파일 업로드 ' + (value.files ? '가능' : '불가능') + ' · 선택한 버튼을 눌러 변경'
+            : '채팅방을 개설하지 않습니다.';
+    }
+    commit(current?.members && ['direct','group'].includes(current.mode) ? current : {});
+    function redraw() {
+        const grouped = mode === 'group';
+        modal.querySelector('#chatGroups').hidden = !grouped;
+        tabs.replaceChildren();
+        if (grouped) {
+            for (let i = 1; i <= total + 1; i++) {
+                const add = i > total;
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'btn rounded-pill ' + (i === group ? 'btn-primary' : 'btn-outline-primary');
+                button.textContent = add ? '+ 모둠 추가' : i + '모둠 · ' + Object.values(members).filter(n => n === i).length + '명';
+                button.disabled = add && total >= people.length;
+                button.onclick = () => { if (add) total++; group = i; redraw(); };
+                tabs.append(button);
+            }
+        }
+        for (const box of people) {
+            const assigned = members[box.value];
+            box.checked = assigned === group;
+            box.parentElement.querySelector('small').textContent = grouped && assigned ? assigned + '모둠' : '';
+        }
+        const count = Object.keys(members).length;
+        modal.querySelector('#chatCount').textContent = count + '명 선택';
+        save.disabled = !count;
+    }
+    function filter() {
+        const query = search.value.trim().toLowerCase().replace(/\s/g, '');
+        for (const box of people) {
+            const label = box.parentElement;
+            label.hidden = !(label.dataset.class + label.textContent).replace(/\s/g, '').toLowerCase().includes(query);
+        }
+        modal.querySelectorAll('section').forEach(s => s.hidden = !s.querySelector('label:not([hidden])'));
+        modal.querySelector('#chatNoMatch').hidden = !people.length || people.some(b => !b.parentElement.hidden);
+    }
+    search.oninput = filter;
+    buttons.forEach(button => button.onclick = () => {
+        mode = button.dataset.mode;
+        if (mode === 'off') return commit({});
+        members = current.mode === mode ? {...current.members} : {};
+        group = 1;
+        total = Math.max(1, ...Object.values(members));
+        modal.querySelector(current.files ? '[value=yes]' : '[value=no]').checked = true;
+        modal.querySelector('h5').textContent = button.textContent;
+        search.value = '';
+        redraw();
+        filter();
+        bootstrap.Modal.getOrCreateInstance(modal).show();
+    });
+    people.forEach(box => box.onchange = () => {
+        if (box.checked) members[box.value] = group;
+        else delete members[box.value];
+        redraw();
+    });
+    modal.querySelectorAll('section button').forEach(b => b.onclick = () => {
+        b.closest('section').querySelectorAll('label:not([hidden]) input').forEach(box => members[box.value] = group);
+        redraw();
+    });
+    modal.querySelector('#useTargets').onclick = () => {
+        targets().filter(t => t.checked).forEach(t => members[t.value] = group);
+        redraw();
+    };
+    modal.querySelector('#clearChat').onclick = () => {
+        for (const id in members) if (members[id] === group) delete members[id];
+        redraw();
+    };
+    save.onclick = () => {
+        const used = [...new Set(Object.values(members))].sort((a,b) => a-b);
+        for (const id in members) members[id] = used.indexOf(members[id]) + 1;
+        commit({mode, members, files:upload.checked});
+        targets().forEach(t => { if (members[t.value]) t.checked = true; });
+        completeStudentSelection();
+        updateSummary();
+        updateParentCheckboxes();
+        bootstrap.Modal.getInstance(modal).hide();
+    };
+    document.getElementById('unifiedForm').addEventListener('submit', event => {
+        const chosen = new Set(targets().filter(t => t.checked).map(t => t.value));
+        if (Object.keys(current.members || {}).some(id => !chosen.has(id))) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            alert('평가 대상에서 제외한 학생이 채팅방에 있습니다. 채팅 학생을 다시 선택해 주세요.');
+        }
+    }, true);
+});
+</script>

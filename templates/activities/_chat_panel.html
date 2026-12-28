@@ -1,0 +1,146 @@
+<div id="activityChat" class="d-flex flex-column h-100" {% if chat_room %}data-url="{% url 'chat_messages' chat_room.pk %}"{% endif %}>
+    <div class="small px-3 py-2 text-secondary">대화는 저장되며 담당 교사가 열람할 수 있습니다.</div>
+    <div id="chatFeed" role="log" aria-label="대화 내용" class="flex-grow-1 overflow-auto p-3" style="background:#f6f4fb;min-height:0"></div>
+    <div id="chatState" role="status" class="small text-secondary px-3 py-2"></div>
+    <form class="p-3 pt-0" hidden>
+        {% csrf_token %}
+        <div class="d-flex gap-2">
+            <textarea class="form-control" rows="2" name="body" maxlength="2000" aria-label="메시지" placeholder="메시지 입력"></textarea>
+            <button type="submit" class="btn btn-primary rounded-3 text-nowrap">전송</button>
+        </div>
+        <label class="mt-2 small text-muted" id="chatUpload" hidden>파일 첨부 · PDF, PNG, JPG (2MB 이하)
+            <input class="form-control form-control-sm mt-1" type="file" name="file" accept=".pdf,.jpg,.jpeg,.png" disabled>
+        </label>
+        <div role="alert" class="small text-danger mt-1"></div>
+    </form>
+</div>
+<script>
+(() => {
+    const panel = document.getElementById('activityChat');
+    const picker = document.getElementById('roomPicker');
+    const drawer = document.getElementById('studentActivityChat');
+    const feed = panel.querySelector('#chatFeed');
+    const state = panel.querySelector('#chatState');
+    const form = panel.querySelector('form');
+    const send = form.querySelector('button');
+    const file = form.elements.file;
+    const error = form.querySelector('[role=alert]');
+    let cursor = 0, timer, version = 0, url, pending, running = false;
+    function append(message) {
+        const row = document.createElement('div');
+        row.className = 'mb-3 d-flex flex-column ' + (message.mine ? 'align-items-end' : 'align-items-start');
+        const title = document.createElement('small');
+        title.className = 'text-secondary mb-1';
+        title.textContent = message.name + ' · ' + message.time;
+        const bubble = document.createElement('div');
+        bubble.className = 'rounded-4 shadow-sm px-3 py-2 text-break ' + (message.mine ? 'bg-primary text-white' : 'bg-white text-dark');
+        bubble.style.cssText = 'white-space:pre-wrap;max-width:90%;overflow-wrap:anywhere';
+        bubble.textContent = message.body;
+        if (message.url) {
+            const link = document.createElement('a');
+            link.href = message.url;
+            link.download = message.filename;
+            link.className = 'd-block text-reset';
+            link.textContent = '📎 ' + message.filename;
+            bubble.append(link);
+        }
+        row.append(title, bubble);
+        feed.append(row);
+    }
+    async function poll() {
+        clearTimeout(timer);
+        pending?.abort();
+        const controller = pending = new AbortController();
+        let delay = 4000;
+        try {
+            const res = await fetch(url + '?after=' + cursor, {signal:controller.signal, cache:'no-store'});
+            if (res.status === 404 || res.status === 403 || res.redirected) {
+                state.textContent = '현재 이 채팅방에 접근할 수 없습니다.';
+                feed.replaceChildren();
+                form.hidden = true;
+                running = false;
+                return;
+            }
+            if (!res.ok) throw new Error();
+            const data = await res.json();
+            if (controller.signal.aborted) return;
+            const bottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 60;
+            for (const message of data.messages) {
+                append(message);
+                cursor = message.id;
+            }
+            if (bottom) feed.scrollTop = feed.scrollHeight;
+            state.textContent = data.closed || (!cursor ? '첫 메시지를 보내 보세요.' : '');
+            form.hidden = Boolean(data.closed);
+            if (!data.files) file.value = '';
+            panel.querySelector('#chatUpload').hidden = file.disabled = !data.files;
+            if (data.more) delay = 0;
+            else if (data.closed) delay = 30000;
+        } catch {
+            if (!controller.signal.aborted) state.textContent = '연결을 확인하는 중입니다. 자동으로 다시 시도합니다.';
+        } finally {
+            if (running && !controller.signal.aborted) timer = setTimeout(poll, delay);
+        }
+    }
+    function openRoom() {
+        const next = picker ? picker.value : panel.dataset.url;
+        if (url !== next) {
+            version++;
+            url = next;
+            if (picker) document.getElementById('downloadChat').href = url + '?download=txt';
+            cursor = 0;
+            feed.replaceChildren();
+            form.reset();
+            form.hidden = true;
+            send.disabled = false;
+            error.textContent = '';
+            state.textContent = '대화를 불러오는 중입니다.';
+        }
+        running = true;
+        poll();
+    }
+    form.onsubmit = async event => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (send.disabled || form.hidden) return;
+        if (!form.elements.body.value.trim() && !file.files.length) return;
+        if (file.files[0]?.size > 2097152) {
+            error.textContent = '2MB 이하 파일을 선택해 주세요.';
+            return;
+        }
+        const generation = version;
+        const payload = new FormData(form);
+        send.disabled = true;
+        error.textContent = '';
+        try {
+            const res = await fetch(url, {method:'POST', body:payload});
+            const data = await res.json();
+            if (version !== generation) return;
+            if (!res.ok) error.textContent = data.error;
+            else {
+                if (form.elements.body.value === payload.get('body')) form.elements.body.value = '';
+                file.value = '';
+                feed.scrollTop = feed.scrollHeight;
+            }
+        } catch {
+            if (version === generation) error.textContent = '전송 결과를 확인하지 못했습니다. 대화 내용을 확인해 주세요.';
+        } finally {
+            if (version === generation) {
+                send.disabled = false;
+                if (running) poll();
+            }
+        }
+    };
+    if (picker) {
+        picker.onchange = openRoom;
+        openRoom();
+    } else {
+        drawer.addEventListener('shown.bs.offcanvas', openRoom);
+        drawer.addEventListener('hidden.bs.offcanvas', () => {
+            running = false;
+            clearTimeout(timer);
+            pending?.abort();
+        });
+    }
+})();
+</script>

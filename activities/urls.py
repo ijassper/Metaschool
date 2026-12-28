@@ -28,7 +28,12 @@ from .views.attendance_views import (
     student_attendance_report_delete,
 )
 
+from .views import chat_views
+
 urlpatterns = [
+    path('chat/activity/<int:activity_id>/', chat_views.chat_history, name='chat_history'),
+    path('chat/room/<int:room_id>/', chat_views.chat_messages, name='chat_messages'),
+    path('chat/room/<int:room_id>/file/<int:message_id>/', chat_views.chat_attachment, name='chat_attachment'),
     path('attendance/', attendance_folder_list, name='attendance_folder_list'),
     path('attendance/create/', attendance_folder_create, name='attendance_folder_create'),
     path('attendance/<int:folder_id>/edit/', attendance_folder_update, name='attendance_folder_update'),

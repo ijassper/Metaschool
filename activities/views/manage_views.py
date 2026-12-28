@@ -17,6 +17,7 @@ from django.views.decorators.http import require_POST
 from django.db import transaction
 
 # [핵심] 같은 폴더(views) 내의 main_views에서 공통 함수 가져오기
+from .chat_views import chat_settings, parse_chat, save_chat
 from .main_views import get_accessible_student_ids, get_form_config, get_student_tree
 
 # [핵심] 상위 폴더(..)의 models.py에서 모델들 가져오기
@@ -364,6 +365,7 @@ def unified_create(request):
         print(f"[최종 결과] 최종 학생 수: {len(target_ids)}명")
         
         try:
+            chat_plan = parse_chat(request.POST, request.user)
             selected_files = set(request.POST.getlist('reuse_files'))
             available = {}
             if selected_files:
@@ -468,6 +470,8 @@ def unified_create(request):
                 else:
                     print(f"[수술 경고] 학생 데이터 없음 - 연결 생략")
 
+                save_chat(activity, chat_plan)
+
                 # --- [다중 파일 저장] ---
                 files = request.FILES.getlist('attachments')
                 for key in selected_files:
@@ -565,9 +569,11 @@ def unified_create(request):
 # 통합 수정 페이지 (카테고리와 소메뉴에 따라 유동적으로 필드 라벨과 저장 방식 결정)
 @login_required
 @teacher_required
+@transaction.atomic
 def unified_update(request, activity_id):
     # 1. 기존 데이터 불러오기
-    activity = get_object_or_404(Activity, id=activity_id, teacher=request.user)
+    query = Activity.objects.select_for_update() if request.method == 'POST' else Activity.objects
+    activity = get_object_or_404(query, id=activity_id, teacher=request.user)
     
     # 2. 설정 정보 가져오기
     sub_menu = activity.sub_category if activity.sub_category else "과목별 수행평가"
@@ -591,6 +597,7 @@ def unified_update(request, activity_id):
                 except: return None
 
         try:
+            chat_plan = parse_chat(request.POST, request.user)
             limit_type, min_length, max_length, limit_count, legacy_char_limit = parse_character_limit(request.POST)
             youtube_references = activity.youtube_references
             if 'youtube_references' in request.POST:
@@ -739,6 +746,7 @@ def unified_update(request, activity_id):
         else:
             print(f"[경고-수정] 대상 학생이 선택되지 않음")
 
+        save_chat(activity, chat_plan)
         messages.success(request, f"'{activity.title}' 수정이 완료되었습니다.")
         return redirect(f'/activities/list/?category={activity.category}&sub={sub_menu}')
 
@@ -752,6 +760,7 @@ def unified_update(request, activity_id):
         'config': config,
         'category_name': category_name,
         'current_targets': current_targets,
+        'chat_initial': chat_settings(activity),
         'student_tree': get_student_tree(request.user),
         'action': '수정'
     })

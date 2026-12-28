@@ -3,6 +3,8 @@
 from django.shortcuts import render, get_object_or_404
 from django.contrib.auth.decorators import login_required
 from django.http import JsonResponse
+from django.db.models import Exists, OuterRef
+from ..models import ActivityChatRoom
 from django.urls import reverse
 from django.utils import timezone
 from urllib.parse import urlencode
@@ -356,7 +358,9 @@ def unified_list(request):
     display_name = sub_name if sub_name else category_map.get(cat_code, "평가/활동")
     
     return render(request, 'activities/unified_list.html', {
-        'activities': activities.order_by('-created_at'),
+        'activities': activities.annotate(
+            has_chat=Exists(ActivityChatRoom.objects.filter(activity_id=OuterRef('pk')))
+        ).order_by('-created_at'),
         'category_name': display_name,
         'cat_code': cat_code,
         'sub_menu': sub_name,    # 템플릿의 버튼 링크 생성용

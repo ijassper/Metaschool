@@ -1288,6 +1288,7 @@
                 <div class="exam-sticky-header p-2 p-md-3">
                     <div class="typing-header-grid">
                         <div class="exam-header-left">
+                    {% if chat_room %}<button type="button" class="btn btn-sm btn-primary rounded-pill text-nowrap" data-bs-toggle="offcanvas" data-bs-target="#studentActivityChat"><i class="bi bi-chat-dots me-1"></i>채팅</button>{% endif %}
                             <h5 class="typing-topic-title mb-0 fw-bold text-primary">
                                 <i class="bi bi-keyboard-fill me-2"></i>
                                 {% if activity.subject_name %}
@@ -1375,6 +1376,7 @@
                     <div class="notebook-student-identity flex-grow-1 text-truncate">{{ student.school.name|default:'학교 정보 없음' }} · {{ student.grade }}학년 {{ student.class_no }}반 {{ student.number }}번 · {{ student.name }}</div>
                     <span id="notebookSaveStatus" class="exam-status-pill"><i class="bi bi-cloud-check"></i> 저장됨</span>
                     <span id="charCount" class="exam-status-pill">0자</span>
+                    {% if chat_room %}<button type="button" class="btn btn-sm btn-primary rounded-pill text-nowrap" data-bs-toggle="offcanvas" data-bs-target="#studentActivityChat"><i class="bi bi-chat-dots me-1"></i>채팅</button>{% endif %}
                     <button type="button" id="printNotebook" class="btn btn-outline-primary btn-sm rounded-pill px-3"><i class="bi bi-printer me-1"></i>인쇄/PDF</button>
                     <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill px-3" data-bs-toggle="modal" data-bs-target="#exitConfirmModal">나가기</button>
                     <button type="button" class="btn btn-primary btn-sm rounded-pill px-4 fw-bold" data-bs-toggle="modal" data-bs-target="#submitModal">노트 제출</button>
@@ -1472,6 +1474,7 @@
                         <i class="bi bi-pencil-square me-1"></i>학생 답안지
                     </h5>
                     <div class="exam-toolbar-actions d-flex align-items-center gap-2 ms-auto">
+                    {% if chat_room %}<button type="button" class="btn btn-sm btn-primary rounded-pill text-nowrap" data-bs-toggle="offcanvas" data-bs-target="#studentActivityChat"><i class="bi bi-chat-dots me-1"></i>채팅</button>{% endif %}
                         <span id="remainingTime" class="d-none">남은 시간 확인 중</span>
                         <span id="charCount" class="exam-status-pill">0자 / {{ activity.character_limit_label }}</span>
                         <span id="draftAutoSaveStatus" class="small text-muted" aria-live="polite">자동 저장 준비</span>
@@ -1643,6 +1646,15 @@
 </div>
 {% endif %}
 
+ {% if chat_room %}
+<div class="offcanvas offcanvas-end" tabindex="-1" id="studentActivityChat" aria-labelledby="studentChatHeading">
+    <div class="offcanvas-header">
+        <h5 class="fw-bold" id="studentChatHeading">{% if chat_room.mode == 'direct' %}선생님과 1:1 채팅{% else %}{{ chat_room.label }} 채팅{% endif %}</h5>
+        <button class="btn-close" type="button" data-bs-dismiss="offcanvas" aria-label="닫기"></button>
+    </div>
+    <div class="offcanvas-body p-0">{% include 'activities/_chat_panel.html' %}</div>
+</div>
+{% endif %}
 <div class="modal fade" id="submitModal" tabindex="-1" aria-hidden="true" data-bs-backdrop="static">
   <div class="modal-dialog modal-dialog-centered">
     <div class="modal-content">

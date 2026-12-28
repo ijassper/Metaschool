@@ -1,0 +1,201 @@
+import json
+from pathlib import Path
+
+from django.contrib.auth.decorators import login_required
+from django.db import transaction
+from django.http import Http404, HttpResponse, JsonResponse
+from django.shortcuts import get_object_or_404, render
+from django.urls import reverse
+from django.utils import timezone
+from django.utils.http import content_disposition_header
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_http_methods
+
+from accounts.decorators import teacher_required
+from accounts.models import Student
+from ..models import Activity, ActivityChatRoom
+from .main_views import get_accessible_students
+
+
+def chat_settings(activity):
+    rooms = activity.chat_rooms.filter(archived=False).order_by('pk').prefetch_related('members')
+    if not rooms:
+        return {}
+    return {
+        'mode': rooms[0].mode, 'files': rooms[0].allow_files,
+        'members': {str(s.pk): room.group_number
+                    for room in rooms for s in room.members.all()},
+    }
+
+
+def parse_chat(post, teacher):
+    if 'chat_settings' not in post:
+        return None
+    try:
+        data = json.loads(post['chat_settings'])
+        if data == {}:
+            return []
+        mode = data['mode']
+        assignments = data['members']
+        if mode not in ('direct', 'group') or not isinstance(assignments, dict) or not assignments:
+            raise ValueError
+        targets = json.loads(post.get('selected_students_json') or '[]') or post.getlist('target_students')
+        if (not isinstance(targets, list) or not set(assignments).issubset(map(str, targets))
+                or any(not key.isascii() or not key.isdigit() or len(key) > 18 for key in assignments)):
+            raise ValueError
+        students = get_accessible_students(teacher).filter(pk__in=assignments.keys())
+        if len(students) != len(assignments):
+            raise ValueError
+        groups = {}
+        for student in students:
+            number = assignments[str(student.pk)]
+            if mode == 'group' and (type(number) is not int or not 1 <= number <= len(assignments)):
+                raise ValueError
+            label = (f'{student.grade}학년 {student.class_no}반 {student.number}번 {student.name}'
+                     if mode == 'direct' else f'{number}모둠')
+            key = student.pk if mode == 'direct' else number
+            groups.setdefault(key, (mode, label, data.get('files') is True, []))[3].append(student.pk)
+        if mode == 'group' and sorted(groups) != list(range(1, len(groups) + 1)):
+            raise ValueError
+        return [groups[key] for key in sorted(groups)]
+    except (ValueError, TypeError, KeyError, OverflowError):
+        raise ValueError('채팅 학생과 모둠을 확인해 주세요. 채팅 학생은 평가 대상에 포함되어야 합니다.') from None
+
+
+def save_chat(activity, plan):
+    if plan is None:
+        return
+    existing = activity.chat_rooms.filter(archived=False).prefetch_related('members')
+    # 구성원이 바뀌면 이전 대화를 새 구성원에게 노출하지 않는다.
+    by_members = {(r.mode, frozenset(s.pk for s in r.members.all())): r for r in existing}
+    for index, (mode, label, files, ids) in enumerate(plan, 1):
+        number = index if mode == 'group' else 1
+        room = by_members.pop((mode, frozenset(ids)), None)
+        if room:
+            room.label, room.allow_files, room.group_number = label, files, number
+            room.save(update_fields=['label', 'allow_files', 'group_number'])
+        else:
+            room = activity.chat_rooms.create(mode=mode, label=label, allow_files=files, group_number=number)
+            room.members.set(ids)
+    activity.chat_rooms.filter(pk__in=[r.pk for r in by_members.values()]).update(archived=True)
+
+
+def student_room(activity, student):
+    if not student:
+        return None
+    return activity.chat_rooms.filter(archived=False, members=student).first()
+
+
+@login_required
+@teacher_required
+@never_cache
+def chat_history(request, activity_id):
+    activity = get_object_or_404(Activity, pk=activity_id, teacher=request.user)
+    rooms = activity.chat_rooms.order_by('archived', '-created_at').prefetch_related('members')
+    return render(request, 'activities/chat_history.html', {'activity': activity, 'rooms': rooms})
+
+
+def authorized_room(request, room_id, writing=False):
+    rooms = ActivityChatRoom.objects.select_related('activity')
+    if writing:
+        rooms = rooms.select_for_update()
+    room = get_object_or_404(rooms, pk=room_id)
+    activity = room.activity
+    user = request.user
+    if activity.teacher_id == user.pk and user.is_approved and user.role != 'STUDENT':
+        return room, '선생님'
+    if user.role != 'STUDENT' or room.archived or not user.email:
+        raise Http404
+    student = Student.objects.filter(email=user.email).first()
+    if not student or not room.members.filter(pk=student.pk, activities=activity).exists():
+        raise Http404
+    if activity.start_time and timezone.now() < activity.start_time:
+        raise Http404
+    return room, f'{student.class_no}반 {student.number}번 {student.name}'
+
+
+def closed_reason(room):
+    activity = room.activity
+    now = timezone.now()
+    if room.archived:
+        return '보관된 채팅방입니다.'
+    if activity.deadline and now >= activity.deadline:
+        return '제출 기한이 지나 대화만 볼 수 있습니다.'
+    if (activity.is_paused or (activity.start_time and now < activity.start_time)
+            or (not activity.is_schedule_controlled and not activity.is_active and not activity.is_force_open)):
+        return '응시 기간 중에만 채팅할 수 있습니다.'
+    return ''
+
+
+def valid_file(upload):
+    if not 0 < upload.size <= 2 * 1024 * 1024:
+        return False
+    signatures = {'.pdf': b'%PDF-', '.png': b'\x89PNG\r\n\x1a\n',
+                  '.jpg': b'\xff\xd8\xff', '.jpeg': b'\xff\xd8\xff'}
+    signature = signatures.get(Path(upload.name).suffix.lower())
+    header = upload.read(8)
+    upload.seek(0)
+    return signature and header.startswith(signature) and len(upload.name) <= 180
+
+
+@login_required
+@never_cache
+@require_http_methods(['GET', 'POST'])
+def chat_messages(request, room_id):
+    if request.method == 'POST':
+        body = request.POST.get('body', '').strip()
+        upload = request.FILES.get('file')
+        with transaction.atomic():
+            room, author = authorized_room(request, room_id, writing=True)
+            reason = closed_reason(room)
+            if reason:
+                return JsonResponse({'error': reason}, status=403)
+            if upload and not room.allow_files:
+                return JsonResponse({'error': '파일 업로드가 허용되지 않습니다.'}, status=403)
+            if upload and not valid_file(upload):
+                return JsonResponse({'error': '2MB 이하의 PDF, PNG, JPG 파일만 보낼 수 있습니다.'}, status=400)
+            if len(body) > 2000 or (not body and not upload):
+                return JsonResponse({'error': '메시지를 1~2,000자로 입력해 주세요.'}, status=400)
+            room.messages.create(author=request.user, author_label=author, body=body,
+                                 filename=upload.name if upload else '',
+                                 attachment=upload.read() if upload else None)
+        return JsonResponse({'sent': True})
+
+    room, _ = authorized_room(request, room_id)
+    if request.GET.get('download') == 'txt':
+        if room.activity.teacher_id != request.user.pk:
+            raise Http404
+        response = HttpResponse(content_type='text/plain; charset=utf-8')
+        response['Content-Disposition'] = content_disposition_header(True, f'채팅기록-{room.pk}.txt')
+        response.write(f'\ufeff{room.activity.title} · {room.label}\n\n')
+        for message in room.messages.defer('attachment').order_by('pk').iterator():
+            stamp = timezone.localtime(message.created_at).strftime('%Y-%m-%d %H:%M:%S')
+            response.write(f'[{stamp}] {message.author_label}\n{message.body}\n')
+            if message.filename:
+                response.write(f'첨부 파일 · {message.filename}\n')
+            response.write('\n')
+        return response
+    cursor = request.GET.get('after', '0')
+    if not cursor.isascii() or not cursor.isdigit() or len(cursor) > 18:
+        return JsonResponse({'error': '잘못된 메시지 번호입니다.'}, status=400)
+    rows = list(room.messages.defer('attachment').filter(pk__gt=cursor).order_by('pk')[:101])
+    return JsonResponse({
+        'closed': closed_reason(room), 'files': room.allow_files, 'more': len(rows) > 100,
+        'messages': [{
+            'id': m.pk, 'name': m.author_label, 'mine': m.author_id == request.user.pk,
+            'body': m.body, 'time': timezone.localtime(m.created_at).strftime('%Y.%m.%d %H:%M'),
+            'filename': m.filename,
+            'url': reverse('chat_attachment', args=[room.pk, m.pk]) if m.filename else '',
+        } for m in rows[:100]],
+    })
+
+
+@login_required
+@never_cache
+def chat_attachment(request, room_id, message_id):
+    room, _ = authorized_room(request, room_id)
+    message = get_object_or_404(room.messages, pk=message_id, attachment__isnull=False)
+    response = HttpResponse(bytes(message.attachment), content_type='application/octet-stream')
+    response['Content-Disposition'] = content_disposition_header(True, message.filename)
+    response['X-Content-Type-Options'] = 'nosniff'
+    return response

@@ -1,0 +1,26 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="container py-4">
+    <a href="{% url 'activity_detail' activity.pk %}" class="text-decoration-none"><i class="bi bi-arrow-left"></i> 활동 상세</a>
+    <h3 class="fw-bold my-3">{{ activity.title }} · 채팅 기록</h3>
+    {% if rooms %}
+    <div class="d-flex justify-content-between align-items-center mb-2">
+        <label class="fw-bold" for="roomPicker">채팅방 선택</label>
+        <a id="downloadChat" class="btn btn-outline-primary btn-sm rounded-pill px-3" download>
+            <i class="bi bi-download me-1"></i>대화 기록 저장 (.txt)
+        </a>
+    </div>
+    <select class="form-select mb-3 p-3" id="roomPicker">
+        {% for room in rooms %}
+        <option value="{% url 'chat_messages' room.pk %}">
+            {% if room.archived %}[보관 · {{ room.created_at|date:"Y.m.d H:i" }}]{% endif %}
+            {{ room.label }}{% if room.mode == 'group' %} · {% for member in room.members.all %}{{ member.name }}{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}
+        </option>
+        {% endfor %}
+    </select>
+    <div class="rounded-4 bg-white shadow-sm overflow-hidden" style="height:65vh;min-height:360px">
+        {% include 'activities/_chat_panel.html' %}
+    </div>
+    {% else %}<p>개설된 채팅방이 없습니다.</p>{% endif %}
+</div>
+{% endblock %}
