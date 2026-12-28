@@ -17,7 +17,7 @@
                 <div role="status" class="text-center text-secondary mt-3"></div>
             </div>
             <div class="modal-footer border-0 bg-white justify-content-start px-4 small text-secondary">
-                선택하면 입력한 내용과 설정이 바뀝니다. 평가 대상, 응시 기간, 첨부파일은 유지됩니다.
+                응시 기간과 참고자료도 함께 불러옵니다. 평가 대상은 별도로 선택해 주세요.
             </div>
         </div>
     </div>
@@ -33,13 +33,39 @@
     let pending;
 
     function applyActivity(data) {
+        const files = document.getElementById('reuseFiles');
+        if (files) {
+            files.replaceChildren();
+            for (const file of data.reuse_files) {
+                const label = document.createElement('label');
+                label.className = 'list-group-item text-break';
+                const box = document.createElement('input');
+                box.type = 'checkbox';
+                box.name = 'reuse_files';
+                box.value = file.id;
+                box.checked = true;
+                box.className = 'form-check-input me-2';
+                label.append(box, '복사할 참고 파일 · ' + file.name);
+                files.append(label);
+            }
+        }
+        delete data.reuse_files;
         data.allow_edit_after_submission = data.allow_edit_after_submission ? 'True' : 'False';
         data.show_keyboard = data.show_keyboard ? 'on' : 'off';
         data.youtube_references = JSON.stringify(data.youtube_references || []);
         for (const field of form.elements) {
             if (!Object.hasOwn(data, field.name)) continue;
             const value = data[field.name] ?? '';
-            if (field.type === 'radio') {
+            if (field._flatpickr) {
+                const picker = field._flatpickr;
+                const date = value ? picker.parseDate(value, picker.config.dateFormat) : null;
+                const minimum = field.name === 'deadline' && data.start_time
+                    ? picker.parseDate(data.start_time, picker.config.dateFormat)
+                    : new Date();
+                if (field.name === 'start_time' || !data.start_time) minimum.setHours(0, 0, 0, 0);
+                picker.set('minDate', date && date < minimum ? date : minimum);
+                picker.setDate(value, false);
+            } else if (field.type === 'radio') {
                 if (field.value !== String(value)) continue;
                 field.checked = true;
             } else if (field.type === 'checkbox') {
@@ -50,7 +76,14 @@
             field.dispatchEvent(new Event('input', {bubbles:true}));
             field.dispatchEvent(new Event('change', {bubbles:true}));
         }
+        updateDeadlineNotice();
     }
+
+    function updateDeadlineNotice() {
+        const deadline = form.elements.deadline?._flatpickr?.selectedDates[0];
+        document.getElementById('reuseDeadlineNotice').hidden = !(deadline < new Date());
+    }
+    form.elements.deadline?.addEventListener('change', updateDeadlineNotice);
 
     function filterRows() {
         const query = search.value.trim().toLowerCase();

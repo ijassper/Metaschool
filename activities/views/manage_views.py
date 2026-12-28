@@ -2,6 +2,8 @@
 
 import json
 import logging
+from pathlib import Path
+from django.contrib.auth import get_user_model
 import re
 from datetime import datetime, timedelta
 from urllib.parse import parse_qs, urlsplit
@@ -173,6 +175,24 @@ def sync_status_on_deadline_extension(activity, old_deadline, new_deadline):
                 answer.activity_log = (answer.activity_log or "") + log_msg
                 answer.save(update_fields=['activity_log'])
 
+def reusable_files(source):
+    files = {str(item.pk): item.file for item in source.files.all() if item.file}
+    if source.attachment and source.attachment.name not in {f.name for f in files.values()}:
+        files['legacy'] = source.attachment
+    return files
+
+
+def numbered_title(previous, section, title):
+    used = set(previous.filter(section=section, title__startswith=title)
+               .values_list('title', flat=True))
+    if title not in used:
+        return title
+    number = 1
+    while f'{title}-{number}' in used:
+        number += 1
+    return f'{title}-{number}'
+
+
 # 통합 생성 페이지 (카테고리와 소메뉴에 따라 유동적으로 필드 라벨과 저장 방식 결정)
 @login_required
 @teacher_required
@@ -181,10 +201,10 @@ def unified_create(request):
     cat_code = request.GET.get('category', 'ESSAY')
     sub_menu = request.GET.get('sub', '과목별 수행평가')
 
+    previous = Activity.objects.filter(
+        teacher=request.user, category=cat_code, sub_category=sub_menu,
+    )
     if request.method == 'GET' and 'reuse' in request.GET:
-        previous = Activity.objects.filter(
-            teacher=request.user, category=cat_code, sub_category=sub_menu,
-        )
         source_id = request.GET['reuse']
         if not source_id:
             rows = previous.order_by('-created_at', '-pk').values('id', 'section', 'title')
@@ -192,7 +212,7 @@ def unified_create(request):
         if not re.fullmatch(r'[0-9]{1,18}', source_id):
             return JsonResponse({'error': '잘못된 활동 번호입니다.'}, status=400)
 
-        # 새 배정의 대상, 일정, 첨부파일 및 제출 기록은 복사하지 않는다.
+        # 평가 대상과 제출 기록은 복사하지 않는다.
         fields = (
             'section', 'title', 'exam_mode', 'allow_edit_after_submission',
             'proctor_mode', 'proctor_capture_scope', 'question', 'reference_material',
@@ -206,6 +226,14 @@ def unified_create(request):
         limited = source.limit_type != 'NONE'
         data['min_len'] = source.min_length if limited else ''
         data['max_len'] = source.max_length if limited and source.max_length < 99999 else ''
+        for field in ('start_time', 'deadline'):
+            value = getattr(source, field)
+            data[field] = timezone.localtime(value).strftime('%Y. %m. %d. %H:%M') if value else ''
+        data['reuse_source'] = source.pk
+        data['reuse_files'] = [
+            {'id': key, 'name': Path(file.name).name}
+            for key, file in reusable_files(source).items()
+        ]
         return JsonResponse(data)
     
     # 메뉴별 설정 가져오기
@@ -336,107 +364,128 @@ def unified_create(request):
         print(f"[최종 결과] 최종 학생 수: {len(target_ids)}명")
         
         try:
-            # --- [Activity 객체 생성] ---
-            activity = Activity.objects.create(
-                teacher=request.user,
-                category=cat_code,
-                sub_category=sub_menu,
-                
-                # [섹션 1: 기본 정보]
-                section=request.POST.get('section', sub_menu),
-                title=request.POST.get('title', '제목 없음') + extra_str,
-                exam_mode=request.POST.get('exam_mode', 'CLOSED_LOCK'),
-                allow_edit_after_submission=request.POST.get('allow_edit_after_submission') == 'True',
-                proctor_mode=request.POST.get('proctor_mode') == 'on',
-                proctor_capture_scope=get_proctor_capture_scope(request.POST),
-                start_time=start_time,
-                deadline=deadline,
-                is_active=start_time <= schedule_now <= deadline,
-                
-                # [섹션 2: 세부 평가 내용]
-                # [비활성화] 수업 일시(activity_date)는 UI/로직에서 제외합니다.
-                # DB 필드는 보존하되 신규 생성 시에는 null로 둡니다.
-                activity_date=None,
-                question=main_question,  
-                reference_material=request.POST.get('reference_material', ''),
-                youtube_references=youtube_references,
-                conditions=request.POST.get('conditions', ''),
-                char_limit=legacy_char_limit,
-                limit_type=limit_type,
-                limit_count=limit_count,
-                min_length=min_length,
-                max_length=max_length,
-                attachment=None, # 다중 파일 모델(ActivityFile) 사용
-                
-                # [섹션 3: 기타 중요 내용 (AI 분석용)]
-                achievement_standard=request.POST.get('achievement_standard', ''),
-                evaluation_elements=request.POST.get('evaluation_elements', ''),
-                
-                # [섹션 4: 학생 답안지 구성 (문항 제목)]
-                q1_title=request.POST.get('q1_title', config.get('default_q', [''])[0]),
-                q2_title=request.POST.get('q2_title', config.get('default_q', ['',''])[1]),
-                q3_title=request.POST.get('q3_title', config.get('default_q', ['','',''])[2]),
-            )
+            selected_files = set(request.POST.getlist('reuse_files'))
+            available = {}
+            if selected_files:
+                source = previous.filter(pk=request.POST.get('reuse_source')).first()
+                if source:
+                    available = reusable_files(source)
+                if not selected_files.issubset(available):
+                    raise ValueError('참고 파일을 확인할 수 없습니다. 이전 평가활동을 다시 불러와 주세요.')
+            if len(selected_files) + len(request.FILES.getlist('attachments')) > 10:
+                raise ValueError('참고 파일은 최대 10개까지 첨부할 수 있습니다.')
 
-            if config.get('typing_fields'):
-                apply_typing_settings_from_post(activity, request.POST)
-                activity.save(update_fields=[
-                    'typing_type',
-                    'typing_position',
-                    'typing_level',
-                    'duration',
-                    'show_keyboard',
-                    'target_data',
-                ])
+            section = request.POST.get('section', sub_menu).strip()
+            title = request.POST.get('title', '제목 없음').strip() + extra_str
+            with transaction.atomic():
+                # 같은 교사의 동시 생성 요청이 동일한 번호를 선택하지 않도록 직렬화한다.
+                get_user_model().objects.select_for_update().only('pk').get(pk=request.user.pk)
+                # --- [Activity 객체 생성] ---
+                activity = Activity.objects.create(
+                    teacher=request.user,
+                    category=cat_code,
+                    sub_category=sub_menu,
 
-            if config.get('note_fields'):
-                apply_notebook_settings_from_post(activity, request.POST)
-                activity.save(update_fields=['note_template', 'note_background'])
+                    # [섹션 1: 기본 정보]
+                    section=section,
+                    title=numbered_title(previous, section, title),
+                    exam_mode=request.POST.get('exam_mode', 'CLOSED_LOCK'),
+                    allow_edit_after_submission=request.POST.get('allow_edit_after_submission') == 'True',
+                    proctor_mode=request.POST.get('proctor_mode') == 'on',
+                    proctor_capture_scope=get_proctor_capture_scope(request.POST),
+                    start_time=start_time,
+                    deadline=deadline,
+                    is_active=start_time <= schedule_now <= deadline,
 
-            print(f"[생성] Activity 객체 생성 완료 - ID: {activity.id}")
+                    # [섹션 2: 세부 평가 내용]
+                    # [비활성화] 수업 일시(activity_date)는 UI/로직에서 제외합니다.
+                    # DB 필드는 보존하되 신규 생성 시에는 null로 둡니다.
+                    activity_date=None,
+                    question=main_question,
+                    reference_material=request.POST.get('reference_material', ''),
+                    youtube_references=youtube_references,
+                    conditions=request.POST.get('conditions', ''),
+                    char_limit=legacy_char_limit,
+                    limit_type=limit_type,
+                    limit_count=limit_count,
+                    min_length=min_length,
+                    max_length=max_length,
+                    attachment=None, # 다중 파일 모델(ActivityFile) 사용
 
-            # --- [즉시 학생 매칭 수술] ---
-            # activity.save() 직후에 selected_students_json 값을 가져와서 즉시 강제 연결
-            json_data = request.POST.get('selected_students_json', '')
-            student_ids = []
-            
-            if json_data:
-                try:
-                    import json
-                    student_ids = json.loads(json_data)
-                    print(f"[수술] JSON에서 즉시 파싱된 학생 ID 목록: {student_ids}")
-                    print(f"[수술] 학생 수: {len(student_ids)}명")
-                except json.JSONDecodeError as e:
-                    print(f"[오류] JSON 파싱 실패: {json_data}")
-                    print(f"[오류] 파싱 에러 상세: {str(e)}")
-                    student_ids = []
-            else:
-                print(f"[정보] selected_students_json 필드가 비어있음")
-            
-            # [즉시 강제 연결] 새로 만들어진 번호에 학생들을 즉시 강제 연결
-            if student_ids:
-                activity.target_students.set(get_accessible_student_ids(request.user, student_ids))
-                print(f"[수술 성공] 즉시 학생 연결 완료: {len(student_ids)}명")
-                # 연결된 학생 목록 확인
-                connected_students = list(activity.target_students.values_list('id', flat=True))
-                print(f"[수술 확인] DB에 연결된 학생 ID 목록: {connected_students}")
-                print(f"[수술 확인] DB에 연결된 학생 수: {len(connected_students)}명")
-            else:
-                print(f"[수술 경고] 학생 데이터 없음 - 연결 생략")
+                    # [섹션 3: 기타 중요 내용 (AI 분석용)]
+                    achievement_standard=request.POST.get('achievement_standard', ''),
+                    evaluation_elements=request.POST.get('evaluation_elements', ''),
 
-            # --- [다중 파일 저장] ---
-            files = request.FILES.getlist('attachments')
-            for f in files:
-                ActivityFile.objects.create(activity=activity, file=f)
+                    # [섹션 4: 학생 답안지 구성 (문항 제목)]
+                    q1_title=request.POST.get('q1_title', config.get('default_q', [''])[0]),
+                    q2_title=request.POST.get('q2_title', config.get('default_q', ['',''])[1]),
+                    q3_title=request.POST.get('q3_title', config.get('default_q', ['','',''])[2]),
+                )
 
-            # --- [후속 처리] ---
-            # 1. Question 객체 생성 (Answer 모델과의 연결을 위해 필수)
-            from ..models import Question
-            Question.objects.create(
-                activity=activity, 
-                content=main_question, # Activity와 동일한 내용 복사
-                conditions=activity.conditions
-            )
+                if config.get('typing_fields'):
+                    apply_typing_settings_from_post(activity, request.POST)
+                    activity.save(update_fields=[
+                        'typing_type',
+                        'typing_position',
+                        'typing_level',
+                        'duration',
+                        'show_keyboard',
+                        'target_data',
+                    ])
+
+                if config.get('note_fields'):
+                    apply_notebook_settings_from_post(activity, request.POST)
+                    activity.save(update_fields=['note_template', 'note_background'])
+
+                print(f"[생성] Activity 객체 생성 완료 - ID: {activity.id}")
+
+                # --- [즉시 학생 매칭 수술] ---
+                # activity.save() 직후에 selected_students_json 값을 가져와서 즉시 강제 연결
+                json_data = request.POST.get('selected_students_json', '')
+                student_ids = []
+
+                if json_data:
+                    try:
+                        import json
+                        student_ids = json.loads(json_data)
+                        print(f"[수술] JSON에서 즉시 파싱된 학생 ID 목록: {student_ids}")
+                        print(f"[수술] 학생 수: {len(student_ids)}명")
+                    except json.JSONDecodeError as e:
+                        print(f"[오류] JSON 파싱 실패: {json_data}")
+                        print(f"[오류] 파싱 에러 상세: {str(e)}")
+                        student_ids = []
+                else:
+                    print(f"[정보] selected_students_json 필드가 비어있음")
+
+                # [즉시 강제 연결] 새로 만들어진 번호에 학생들을 즉시 강제 연결
+                if student_ids:
+                    activity.target_students.set(get_accessible_student_ids(request.user, student_ids))
+                    print(f"[수술 성공] 즉시 학생 연결 완료: {len(student_ids)}명")
+                    # 연결된 학생 목록 확인
+                    connected_students = list(activity.target_students.values_list('id', flat=True))
+                    print(f"[수술 확인] DB에 연결된 학생 ID 목록: {connected_students}")
+                    print(f"[수술 확인] DB에 연결된 학생 수: {len(connected_students)}명")
+                else:
+                    print(f"[수술 경고] 학생 데이터 없음 - 연결 생략")
+
+                # --- [다중 파일 저장] ---
+                files = request.FILES.getlist('attachments')
+                for key in selected_files:
+                    original = available[key]
+                    with original.open('rb') as stream:
+                        duplicate = ActivityFile(activity=activity)
+                        duplicate.file.save(Path(original.name).name, stream)
+                for f in files:
+                    ActivityFile.objects.create(activity=activity, file=f)
+
+                # --- [후속 처리] ---
+                # 1. Question 객체 생성 (Answer 모델과의 연결을 위해 필수)
+                from ..models import Question
+                Question.objects.create(
+                    activity=activity,
+                    content=main_question, # Activity와 동일한 내용 복사
+                    conditions=activity.conditions
+                )
 
             messages.success(request, f"'{sub_menu}' 시트가 성공적으로 생성되었습니다.")
             return redirect(f'/activities/list/?category={cat_code}&sub={sub_menu}')

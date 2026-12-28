@@ -228,6 +228,11 @@
 
     <form method="post" enctype="multipart/form-data" id="unifiedForm">
         {% csrf_token %}
+        {% if action == '생성' %}
+        <div id="reuseDeadlineNotice" class="alert alert-warning" role="alert" hidden>
+            불러온 응시 기간이 이미 끝났습니다. 학생이 응시하려면 마감 시간을 변경해 주세요.
+        </div>
+        {% endif %}
         <input type="hidden" name="target_students_data" id="target_students_data" value="{{ form_data.target_students_data|default:'' }}">
         <input type="hidden" name="selected_students_json" id="id_selected_students_json" value="{{ form_data.selected_students_json|default:'' }}">
 
@@ -246,7 +251,7 @@
             <div class="row mb-4 align-items-center">
                 <div class="col-md-3 text-center fw-bold text-secondary border-end">타자연습 과제명 *</div>
                 <div class="col-md-9 px-4">
-                    <div class="d-flex gap-2"><input type="text" name="title" value="{% if form_data %}{{ form_data.title|default:'' }}{% else %}{{ activity.title|default:'' }}{% endif %}" class="form-control border-0 shadow-sm p-3 rounded-3" placeholder="예: 한글 자리 익히기 5분 미션" required>{% include 'activities/_reuse_button.html' %}</div>
+                    <div class="d-flex flex-column flex-sm-row gap-2"><input type="text" name="title" value="{% if form_data %}{{ form_data.title|default:'' }}{% else %}{{ activity.title|default:'' }}{% endif %}" class="form-control border-0 shadow-sm p-3 rounded-3" placeholder="예: 한글 자리 익히기 5분 미션" required>{% include 'activities/_reuse_button.html' %}</div>
                 </div>
             </div>
 
@@ -396,7 +401,7 @@
         <div class="card form-section-card p-4 mb-4 bg-{{ cat_code }}">
             <h5 class="fw-bold mb-4"><span class="badge rounded-pill me-2" style="background:var(--ingrid-gradient)">1</span>기본 정보</h5>
             <div class="row g-3">
-                <div class="col-md-6"><label class="fw-bold mb-2">과목명 *</label><div class="d-flex gap-2"><input type="text" name="section" class="form-control p-3 border-0 shadow-sm" value="{% if form_data %}{{ form_data.section|default:'' }}{% else %}{{ activity.section|default:'' }}{% endif %}" required>{% include 'activities/_reuse_button.html' %}</div></div>
+                <div class="col-md-6"><label class="fw-bold mb-2">과목명 *</label><div class="d-flex flex-column flex-sm-row gap-2"><input type="text" name="section" class="form-control p-3 border-0 shadow-sm" value="{% if form_data %}{{ form_data.section|default:'' }}{% else %}{{ activity.section|default:'' }}{% endif %}" required>{% include 'activities/_reuse_button.html' %}</div></div>
                 <div class="col-md-6"><label class="fw-bold mb-2">노트 제목/단원 *</label><input type="text" name="title" class="form-control p-3 border-0 shadow-sm" value="{% if form_data %}{{ form_data.title|default:'' }}{% else %}{{ activity.title|default:'' }}{% endif %}" placeholder="예: 2단원 핵심 개념 정리" required></div>
                 <div class="col-12"><label class="fw-bold mb-2">응시 환경 유형</label><div class="row exam-mode-grid">
                     <div class="col-12 col-md-6 position-relative"><input class="exam-mode-input" type="radio" name="exam_mode" id="note_mode_closed_lock" value="CLOSED_LOCK" {% if form_data.exam_mode == 'CLOSED_LOCK' or activity.exam_mode == 'CLOSED_LOCK' %}checked{% endif %}><label class="exam-mode-card d-flex align-items-center justify-content-between gap-3 p-3 h-100" for="note_mode_closed_lock"><span class="d-flex align-items-center gap-3"><span class="exam-mode-icon"><i class="bi bi-shield-lock-fill"></i></span><span><strong class="d-block">폐쇄형 + 복사금지</strong><small class="text-muted fw-bold">엄격한 작성 환경</small></span></span><span class="exam-mode-badges d-flex flex-column gap-1"><span class="exam-mode-feature text-danger">이동 감지</span><span class="exam-mode-feature text-danger">복사 차단</span></span></label></div>
@@ -444,7 +449,7 @@
             <div class="row mb-3 align-items-center">
                 <div class="col-md-3 text-center fw-bold text-secondary border-end">{{ config.basic.section }} *</div>
                 <div class="col-md-9 px-4">
-                    <div class="d-flex gap-2"><input type="text" name="section" value="{% if form_data %}{{ form_data.section|default:'' }}{% else %}{{ activity.section|default:'' }}{% endif %}" class="form-control border-0 shadow-sm p-3 rounded-3" placeholder="{{ config.basic.section }} 입력" required>{% include 'activities/_reuse_button.html' %}</div>
+                    <div class="d-flex flex-column flex-sm-row gap-2"><input type="text" name="section" value="{% if form_data %}{{ form_data.section|default:'' }}{% else %}{{ activity.section|default:'' }}{% endif %}" class="form-control border-0 shadow-sm p-3 rounded-3" placeholder="{{ config.basic.section }} 입력" required>{% include 'activities/_reuse_button.html' %}</div>
                 </div>
             </div>
 
@@ -694,6 +699,10 @@
                 <div class="col-md-9 px-4">
                     <textarea name="reference_material" class="form-control border-0 shadow-sm p-3 mb-4" rows="10" placeholder="참고 텍스트 입력">{% if form_data.reference_material %}{{ form_data.reference_material }}{% else %}{{ activity.reference_material }}{% endif %}</textarea>
                     
+                    {% if action == '생성' %}
+                    <input type="hidden" name="reuse_source">
+                    <div id="reuseFiles" class="list-group mb-3"></div>
+                    {% endif %}
                     <!-- 현재 서버에 저장된 파일 -->
                     {% if activity and activity.files.all %}
                     <div class="mb-3 px-2">
@@ -1195,7 +1204,7 @@
         function addFiles(files) {
             for (let file of files) {
                 // 최대 10개 제한 (선택 사항)
-                if (dataTransfer.items.length >= 10) {
+                if (dataTransfer.items.length + document.querySelectorAll('[name="reuse_files"]:checked').length >= 10) {
                     alert("파일은 최대 10개까지만 업로드 가능합니다.");
                     break;
                 }
