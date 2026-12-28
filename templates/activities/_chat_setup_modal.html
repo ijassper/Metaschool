@@ -4,6 +4,20 @@
 #chatSetup .chat-person {background:white;border:1px solid #e6e0ee;border-radius:12px;padding:.7rem;cursor:pointer}
 #chatSetup .chat-person:has(:checked) {background:#f1eaff;border-color:#9565c2}
 #chatSetup .chat-person input {accent-color:#7841a2}
+#chatBoard {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(235px,100%),1fr));gap:12px;max-height:32vh;overflow:auto;padding:3px}
+#chatSetup .team-box {min-height:138px;border:2px dashed #cdc5df;border-radius:14px;padding:12px;background:white}
+#chatSetup .team-box.active {background:#f6f1ff;border-color:#8751ba;border-style:solid}
+#chatSetup .team-name {border:0;background:transparent;color:#64308f;font-weight:700;padding:0;flex:1;text-align:left}
+#chatSetup .team-people {display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+#chatSetup .team-people:empty::after {content:"학생을 여기로 끌어 놓으세요";font-size:.85rem;color:#716982;margin:18px auto}
+#chatSetup.group-mode [data-student] {cursor:grab;user-select:none;touch-action:none}
+#chatSetup .chat-ghost {position:fixed;pointer-events:none;z-index:10;background:#684392;color:white;border-radius:12px;padding:9px 14px;box-shadow:0 5px 20px #35145c44}
+#chatSetup .team-chip {display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:10px;font-size:.85rem;background:#ece4fa;color:#41225f;overflow-wrap:anywhere}
+#chatSetup .team-chip button {border:0;background:transparent;color:inherit;font-size:1.1rem;padding:0 3px}
+#chatSetup .drop-ready {outline:3px solid #7545a6;outline-offset:-3px;background:#e9dcff!important}
+#chatSetup.group-mode #chatRoster {max-height:32vh;overflow:auto;padding:5px;border-radius:12px;min-height:72px}
+#chatSetup.group-mode .chat-person:focus-within {outline:2px solid #7841a2}
+#chatSetup.group-mode .chat-person::before {content:"⠿";color:#9375b3;margin-right:6px}
 </style>
 <div class="modal fade" tabindex="-1" id="chatSetup" aria-labelledby="chatSetupTitle">
     <div class="modal-dialog modal-xl modal-dialog-scrollable">
@@ -21,15 +35,19 @@
                 </fieldset>
                 <h6 class="mt-4 fw-bold">채팅 학생 선택</h6>
                 <p class="small text-muted">선택한 학생은 평가 대상에도 추가됩니다. 채팅은 제출 기한까지 가능하며 기록은 교사가 열람할 수 있습니다.</p>
+                <div id="chatGroups" class="mb-3" hidden>
+                    <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-2">
+                        <small class="text-secondary">학생을 모둠에 끌어 놓거나 모둠을 선택한 뒤 이름을 누르세요. 빈 모둠은 저장되지 않습니다.</small>
+                        <button type="button" id="addChatGroup" class="btn btn-outline-primary rounded-pill fw-bold">+ 모둠 추가</button>
+                    </div>
+                    <div id="chatBoard"></div>
+                </div>
                 <div class="d-flex gap-2 flex-wrap mb-3">
                     <input type="search" class="form-control rounded-pill flex-grow-1 w-auto" placeholder="학년, 반, 이름 검색" aria-label="채팅 학생 검색">
                     <button type="button" class="btn btn-outline-secondary rounded-pill" id="useTargets">평가 대상 선택</button>
                     <button type="button" class="btn btn-outline-secondary rounded-pill" id="clearChat">선택 해제</button>
                 </div>
-                <div id="chatGroups" class="mb-3">
-                    <div class="d-flex flex-wrap gap-2" id="groupTabs"></div>
-                    <small class="text-muted">모둠을 선택하고 학생을 체크하세요. 다른 모둠의 학생을 체크하면 현재 모둠으로 이동합니다.</small>
-                </div>
+                <div id="chatRoster" data-drop="0">
                 {% for grade in student_tree %}{% for cls in grade.classes %}
                 <section class="mb-3">
                     <div class="d-flex align-items-center justify-content-between rounded-3 px-3 py-2 mb-2" style="background:#e9e2ff">
@@ -40,13 +58,13 @@
                     {% for s in cls.students %}
                         <label class="chat-person" data-class="{{ grade.grade }}학년 {{ cls.class_no }}반">
                             <input type="checkbox" value="{{ s.id }}"> {{ s.number }}번 {{ s.name }}
-                            <small class="d-block text-primary"></small>
                         </label>
                     {% endfor %}
                     </div>
                 </section>
                 {% endfor %}{% empty %}<p>선택 가능한 학생이 없습니다.</p>{% endfor %}
-                <p id="chatNoMatch" hidden>검색 결과가 없습니다.</p>
+                <p id="chatNoMatch" hidden></p>
+                </div>
             </div>
             <div class="modal-footer gap-2 border-0">
                 <span class="me-auto small fw-bold" id="chatCount" role="status"></span>
@@ -65,7 +83,10 @@ document.addEventListener('DOMContentLoaded', () => {
     const search = modal.querySelector('input[type=search]');
     const people = [...modal.querySelectorAll('input[type=checkbox]')];
     const save = modal.querySelector('.chat-save');
-    const tabs = modal.querySelector('#groupTabs');
+    const board = modal.querySelector('#chatBoard');
+    const roster = modal.querySelector('#chatRoster');
+    const add = modal.querySelector('#addChatGroup');
+    const students = new Map(people.map(box => [box.value, box.parentElement]));
     const targets = () => [...document.querySelectorAll('input[name=target_students]')];
     const upload = modal.querySelector('[value=yes]');
     let current = JSON.parse(document.getElementById('chatInitial').textContent || 'null');
@@ -84,38 +105,146 @@ document.addEventListener('DOMContentLoaded', () => {
             : '채팅방을 개설하지 않습니다.';
     }
     commit(current?.members && ['direct','group'].includes(current.mode) ? current : {});
+    function assign(id, number) {
+        if (number) {
+            members[id] = number;
+            group = number;
+        } else {
+            delete members[id];
+        }
+        redraw();
+    }
+    function makeTeam(number, ids) {
+        const team = document.createElement('div');
+        team.className = 'team-box' + (group === number ? ' active' : '');
+        team.dataset.drop = number;
+        team.innerHTML = '<div class="d-flex align-items-center gap-2"><button type="button" class="team-name"></button><button type="button" class="btn-close small"></button></div><div class="team-people"></div>';
+        const title = team.querySelector('.team-name');
+        title.textContent = number + '모둠 · ' + ids.length + '명';
+        title.setAttribute('aria-pressed', String(group === number));
+        team.onclick = event => {
+            if (event.target.closest('.team-chip,.btn-close')) return;
+            group = number;
+            redraw();
+            board.children[number - 1].querySelector('.team-name').focus({preventScroll:true});
+        };
+        const remove = team.querySelector('.btn-close');
+        remove.disabled = total === 1;
+        remove.setAttribute('aria-label', number + '모둠 삭제');
+        remove.onclick = () => {
+            for (const id in members) {
+                if (members[id] === number) delete members[id];
+                else if (members[id] > number) members[id]--;
+            }
+            total--;
+            group = Math.min(number, total);
+            redraw();
+        };
+        const list = team.querySelector('.team-people');
+        for (const id of ids) {
+            const label = students.get(id);
+            const chip = document.createElement('span');
+            chip.className = 'team-chip';
+            chip.dataset.student = id;
+            const name = label.dataset.class + ' ' + label.textContent.trim();
+            chip.textContent = name;
+            const back = document.createElement('button');
+            back.type = 'button';
+            back.textContent = '×';
+            back.setAttribute('aria-label', name + ' 배정 해제');
+            back.onclick = () => assign(id, 0);
+            chip.append(back);
+            list.append(chip);
+        }
+        return team;
+    }
     function redraw() {
         const grouped = mode === 'group';
+        modal.classList.toggle('group-mode', grouped);
         modal.querySelector('#chatGroups').hidden = !grouped;
-        tabs.replaceChildren();
-        if (grouped) {
-            for (let i = 1; i <= total + 1; i++) {
-                const add = i > total;
-                const button = document.createElement('button');
-                button.type = 'button';
-                button.className = 'btn rounded-pill ' + (i === group ? 'btn-primary' : 'btn-outline-primary');
-                button.textContent = add ? '+ 모둠 추가' : i + '모둠 · ' + Object.values(members).filter(n => n === i).length + '명';
-                button.disabled = add && total >= people.length;
-                button.onclick = () => { if (add) total++; group = i; redraw(); };
-                tabs.append(button);
-            }
-        }
+        const teams = Array.from({length:total}, () => []);
         for (const box of people) {
             const assigned = members[box.value];
-            box.checked = assigned === group;
-            box.parentElement.querySelector('small').textContent = grouped && assigned ? assigned + '모둠' : '';
+            box.checked = Boolean(assigned);
+            box.classList.toggle('visually-hidden', grouped);
+            box.parentElement.dataset.student = box.value;
+            if (grouped && assigned) teams[assigned - 1].push(box.value);
         }
+        const top = board.scrollTop;
+        board.replaceChildren(...(grouped ? teams.map((ids, i) => makeTeam(i + 1, ids)) : []));
+        board.scrollTop = top;
+        add.disabled = total >= people.length;
         const count = Object.keys(members).length;
-        modal.querySelector('#chatCount').textContent = count + '명 선택';
+        modal.querySelector('#chatCount').textContent = grouped
+            ? count + '명 배정 · 현재 ' + group + '모둠' : count + '명 선택';
+        modal.querySelector('#clearChat').textContent = grouped ? group + '모둠 비우기' : '선택 해제';
+        modal.querySelector('#useTargets').textContent = grouped ? '미배정 평가 대상 추가' : '평가 대상 선택';
         save.disabled = !count;
+        filter();
     }
+    add.onclick = () => {
+        group = ++total;
+        redraw();
+        board.lastElementChild.scrollIntoView({block:'nearest'});
+    };
+    let dragged, highlighted;
+    function highlight(zone) {
+        if (highlighted === zone) return;
+        highlighted?.classList.remove('drop-ready');
+        highlighted = zone;
+        highlighted?.classList.add('drop-ready');
+    }
+    function destination(event) {
+        return document.elementFromPoint(event.clientX, event.clientY)?.closest('#chatSetup [data-drop]');
+    }
+    modal.addEventListener('pointerdown', event => {
+        const card = event.target.closest('[data-student]');
+        if (mode !== 'group' || !card || event.target.closest('button') || !event.isPrimary || event.button !== 0) return;
+        dragged = {card, pointer:event.pointerId, x:event.clientX, y:event.clientY};
+        card.setPointerCapture(event.pointerId);
+    });
+    modal.addEventListener('pointermove', event => {
+        if (!dragged || event.pointerId !== dragged.pointer) return;
+        if (!dragged.ghost) {
+            if (Math.hypot(event.clientX - dragged.x, event.clientY - dragged.y) < 5) return;
+            const ghost = dragged.ghost = document.createElement('div');
+            ghost.className = 'chat-ghost';
+            ghost.textContent = students.get(dragged.card.dataset.student).textContent.trim();
+            modal.append(ghost);
+        }
+        dragged.ghost.style.left = event.clientX + 10 + 'px';
+        dragged.ghost.style.top = event.clientY + 10 + 'px';
+        const area = modal.querySelector('.modal-body');
+        const bounds = area.getBoundingClientRect();
+        if (event.clientY < bounds.top + 28) area.scrollTop -= 12;
+        if (event.clientY > bounds.bottom - 28) area.scrollTop += 12;
+        highlight(destination(event));
+    });
+    function finishDrag(event) {
+        if (!dragged || event.pointerId !== dragged.pointer) return;
+        const {card, ghost} = dragged;
+        dragged = null;
+        highlight(null);
+        if (!ghost) return;
+        ghost.remove();
+        if (event.type !== 'pointerup') return;
+        // A completed drag must not also toggle the checkbox or select the old team.
+        const suppress = e => { e.preventDefault(); e.stopImmediatePropagation(); };
+        modal.addEventListener('click', suppress, {capture:true, once:true});
+        setTimeout(() => modal.removeEventListener('click', suppress, true), 0);
+        const zone = destination(event);
+        if (zone) assign(card.dataset.student, Number(zone.dataset.drop));
+    }
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) modal.addEventListener(type, finishDrag);
     function filter() {
         const query = search.value.trim().toLowerCase().replace(/\s/g, '');
         for (const box of people) {
             const label = box.parentElement;
-            label.hidden = !(label.dataset.class + label.textContent).replace(/\s/g, '').toLowerCase().includes(query);
+            label.hidden = (mode === 'group' && Boolean(members[box.value])) || !(label.dataset.class + label.textContent).replace(/\s/g, '').toLowerCase().includes(query);
         }
         modal.querySelectorAll('section').forEach(s => s.hidden = !s.querySelector('label:not([hidden])'));
+        modal.querySelector('#chatNoMatch').textContent = mode === 'group' && !query
+            ? '모든 학생을 배정했습니다. 이곳에 끌어 놓으면 배정이 해제됩니다.' : '검색 결과가 없습니다.';
         modal.querySelector('#chatNoMatch').hidden = !people.length || people.some(b => !b.parentElement.hidden);
     }
     search.oninput = filter;
@@ -124,12 +253,14 @@ document.addEventListener('DOMContentLoaded', () => {
         if (mode === 'off') return commit({});
         members = current.mode === mode ? {...current.members} : {};
         group = 1;
+        for (const id in members) {
+            if (!students.has(id) || !Number.isInteger(members[id]) || members[id] < 1 || members[id] > people.length) delete members[id];
+        }
         total = Math.max(1, ...Object.values(members));
         modal.querySelector(current.files ? '[value=yes]' : '[value=no]').checked = true;
         modal.querySelector('h5').textContent = button.textContent;
         search.value = '';
         redraw();
-        filter();
         bootstrap.Modal.getOrCreateInstance(modal).show();
     });
     people.forEach(box => box.onchange = () => {
@@ -142,7 +273,7 @@ document.addEventListener('DOMContentLoaded', () => {
         redraw();
     });
     modal.querySelector('#useTargets').onclick = () => {
-        targets().filter(t => t.checked).forEach(t => members[t.value] = group);
+        targets().filter(t => t.checked && !members[t.value]).forEach(t => members[t.value] = group);
         redraw();
     };
     modal.querySelector('#clearChat').onclick = () => {
