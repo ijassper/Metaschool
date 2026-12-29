@@ -35,6 +35,36 @@ class ActivityChatTests(TestCase):
         self.room = self.activity.chat_rooms.get(archived=False, members=self.students[0])
         self.url = reverse('chat_messages', args=[self.room.pk])
 
+    def test_teacher_badges_and_room_cursor(self):
+        self.setup_room()
+        other = self.activity.chat_rooms.exclude(pk=self.room.pk).first()
+        def post(room, user):
+            return room.messages.create(author=user, author_label=user.username, body='질문')
+        first = post(self.room, self.users[0])
+        post(self.room, self.teacher)
+        last = post(self.room, self.users[0])
+        separate = post(other, self.users[1])
+        counts = reverse('chat_unread')
+        query = {'category':self.activity.category, 'sub':self.activity.sub_category}
+        page = self.client.get(reverse('unified_list'), query)
+        self.assertContains(page, 'ingrid-chat')
+        self.assertLess(page.content.index('>채팅</th>'.encode()), page.content.index('>응시 유형</th>'.encode()))
+        self.assertContains(self.client.get(reverse('chat_history', args=[self.activity.pk]), {'popup':1}), 'roomPicker')
+        self.assertEqual(self.client.get(counts, query).json(), {str(self.activity.pk):3})
+        def read(msg):
+            return reverse('chat_read', args=[self.room.pk, msg.pk])
+        self.assertEqual(self.client.get(read(first)).status_code, 405)
+        self.assertEqual(self.client.post(read(separate)).status_code, 404)
+        self.assertEqual(self.client.post(read(first)).status_code, 204)
+        self.assertEqual(self.client.get(counts, {'activity':self.activity.pk}).json(),
+                         {str(self.room.pk):1, str(other.pk):1})
+        self.client.post(read(last))
+        self.client.post(read(first))
+        self.assertEqual(self.client.get(counts, query).json(), {str(self.activity.pk):1})
+        self.client.force_login(CustomUser.objects.create(username='other', email='other@example.org', role='TEACHER'))
+        self.assertEqual(self.client.get(counts, query).json(), {})
+        self.assertEqual(self.client.post(read(last)).status_code, 404)
+
     def test_create_and_edit(self):
         url = reverse('unified_create')
         self.assertContains(self.client.get(url), 'id="chatModes"', count=1)

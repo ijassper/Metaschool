@@ -3,6 +3,7 @@ from pathlib import Path
 
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
+from django.db.models import Count, F
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
@@ -13,7 +14,7 @@ from django.views.decorators.http import require_http_methods
 
 from accounts.decorators import teacher_required
 from accounts.models import Student
-from ..models import Activity, ActivityChatRoom
+from ..models import Activity, ActivityChatRoom, ActivityChatMessage
 from .main_views import get_accessible_students
 
 
@@ -92,13 +93,57 @@ def student_room(activity, student):
     return activity.chat_rooms.filter(archived=False, members=student).first()
 
 
+def unread_students(teacher):
+    return ActivityChatMessage.objects.filter(
+        room__activity__teacher=teacher, pk__gt=F('room__teacher_read_id')
+    ).exclude(author_id=teacher.pk).order_by()
+
+
+@login_required
+@teacher_required
+@never_cache
+@require_http_methods(['GET'])
+def chat_unread(request):
+    messages = unread_students(request.user)
+    if 'activity' in request.GET:
+        try:
+            messages = messages.filter(room__activity_id=int(request.GET['activity']))
+        except (ValueError, OverflowError):
+            return JsonResponse({}, status=400)
+        key = 'room_id'
+    else:
+        messages = messages.filter(room__activity__category=request.GET.get('category', 'ESSAY'))
+        if request.GET.get('sub'):
+            messages = messages.filter(room__activity__sub_category=request.GET['sub'])
+        key = 'room__activity_id'
+    return JsonResponse(dict(messages.values_list(key).annotate(total=Count('pk'))))
+
+
+@login_required
+@teacher_required
+@require_http_methods(['POST'])
+def chat_read(request, room_id, message_id):
+    room = get_object_or_404(ActivityChatRoom, pk=room_id, activity__teacher=request.user)
+    if not room.messages.filter(pk=message_id).exists():
+        raise Http404
+    ActivityChatRoom.objects.filter(pk=room.pk, teacher_read_id__lt=message_id).update(
+        teacher_read_id=message_id)
+    return HttpResponse(status=204)
+
+
 @login_required
 @teacher_required
 @never_cache
 def chat_history(request, activity_id):
     activity = get_object_or_404(Activity, pk=activity_id, teacher=request.user)
     rooms = activity.chat_rooms.order_by('archived', '-created_at').prefetch_related('members')
-    return render(request, 'activities/chat_history.html', {'activity': activity, 'rooms': rooms})
+    counts = dict(unread_students(request.user).filter(room__activity=activity)
+                  .values_list('room_id').annotate(total=Count('pk')))
+    selected = next((room.pk for room in rooms if room.pk in counts), None)
+    return render(request, 'activities/chat_history.html', {
+        'activity': activity, 'rooms': rooms, 'selected': selected,
+        'layout': 'activities/_chat_popup.html' if request.GET.get('popup') else 'base.html',
+    })
 
 
 def manually_open_for_chat(activity):

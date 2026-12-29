@@ -1529,6 +1529,7 @@ class ActivityChatRoom(models.Model):
     group_number = models.PositiveIntegerField(default=1)
     members = models.ManyToManyField(Student, related_name='activity_chat_rooms')
     allow_files = models.BooleanField(default=False)
+    teacher_read_id = models.PositiveBigIntegerField(default=0)
     student_message_limit = models.PositiveSmallIntegerField(
         null=True, blank=True, validators=[MinValueValidator(1), MaxValueValidator(999)],
         verbose_name='학생별 채팅 허용 횟수',

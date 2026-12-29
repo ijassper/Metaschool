@@ -27,6 +27,19 @@
     const file = form.elements.file;
     const error = form.querySelector('[role=alert]');
     let cursor = 0, timer, version = 0, url, pending, running = false;
+    let acknowledged = 0, saving = false;
+    async function markRead() {
+        if (!picker || saving || !running || !document.hasFocus() || document.hidden ||
+            cursor <= acknowledged || feed.scrollHeight - feed.scrollTop - feed.clientHeight > 8) return;
+        const generation = version, id = cursor;
+        const endpoint = picker.selectedOptions[0].dataset.read.replace(/0\/$/, id + '/');
+        saving = true;
+        try {
+            const res = await fetch(endpoint, {method:'POST', headers:{'X-CSRFToken':form.elements.csrfmiddlewaretoken.value}});
+            if (res.ok && !res.redirected && version === generation) acknowledged = id;
+        } catch { /* 다음 조회에서 재시도 */ }
+        finally { saving = false; }
+    }
     function append(message) {
         const row = document.createElement('div');
         row.className = 'mb-3 d-flex flex-column ' + (message.mine ? 'align-items-end' : 'align-items-start');
@@ -52,7 +65,7 @@
         clearTimeout(timer);
         pending?.abort();
         const controller = pending = new AbortController();
-        let delay = 4000;
+        let delay = 2000;
         try {
             const res = await fetch(url + '?after=' + cursor, {signal:controller.signal, cache:'no-store'});
             if (res.status === 404 || res.status === 403 || res.redirected) {
@@ -70,7 +83,6 @@
                 append(message);
                 cursor = message.id;
             }
-            if (bottom) feed.scrollTop = feed.scrollHeight;
             const exhausted = data.remaining === 0;
             if (remaining) remaining.textContent = data.remaining == null ? '무제한' : data.remaining + '회';
             const allowance = exhausted ? '허용된 채팅 횟수를 모두 사용했습니다. 대화는 계속 볼 수 있습니다.'
@@ -79,6 +91,8 @@
             form.hidden = Boolean(data.closed) || exhausted;
             if (!data.files) file.value = '';
             panel.querySelector('#chatUpload').hidden = file.disabled = !data.files;
+            if (bottom) feed.scrollTop = feed.scrollHeight;
+            if (picker && !data.more) requestAnimationFrame(markRead);
             if (data.more) delay = 0;
             else if (data.closed && !drawer) delay = 10000;
         } catch {
@@ -93,7 +107,7 @@
             version++;
             url = next;
             if (picker) document.getElementById('downloadChat').href = url + '?download=txt';
-            cursor = 0;
+            cursor = acknowledged = 0;
             feed.replaceChildren();
             form.reset();
             form.hidden = true;
@@ -137,6 +151,27 @@
         }
     };
     if (picker) {
+        const options = Array.from(picker.options, option => [option, option.text]);
+        let refreshing = false;
+        async function refreshRooms() {
+            if (refreshing || document.hidden) return;
+            refreshing = true;
+            try {
+                const res = await fetch(picker.dataset.counts, {cache:'no-store'});
+                if (!res.ok || res.redirected) return;
+                const counts = await res.json();
+                for (const [option, label] of options) {
+                    const count = counts[option.dataset.room];
+                    const text = count ? '(' + count + ') ' + label : label;
+                    if (option.text !== text) option.text = text;
+                }
+            } catch { /* 다음 조회에서 재시도 */ }
+            finally { refreshing = false; }
+        }
+        refreshRooms();
+        setInterval(refreshRooms, 3000);
+        feed.addEventListener('scroll', markRead);
+        window.addEventListener('focus', markRead);
         picker.onchange = openRoom;
         openRoom();
     } else {

@@ -28,7 +28,8 @@
                     <colgroup>
                         <col style="width: 5%;">
                         <col style="width: 15%;">
-                        <col style="width: 24%;">
+                        <col style="width: 18%;">
+                        <col style="width: 6%;">
                         <col style="width: 8%;">
                         <col style="width: 8%;">
                         <col style="width: 11%;">
@@ -41,6 +42,7 @@
                             <!-- 생성 페이지의 기본정보 라벨을 그대로 가져옴 -->
                             <th>{{ config.basic.section }}</th>
                             <th class="text-start unified-list-topic">{{ config.basic.title }} (클릭 시 수정)</th>
+                            <th>채팅</th>
                             <th>응시 유형</th>
                             <th>상태</th>
                             <th>응시 기간</th>
@@ -64,11 +66,16 @@
                                 <a href="{% url 'activity_detail' act.id %}?category={{ cat_code }}&sub={{ sub_menu }}" class="text-decoration-none d-block">
                                     <div class="text-dark hover-title">{{ act.title }}</div>
                                 </a>
+                            </td>
+                            <td>
                                 {% if act.has_chat %}
-                                <a class="btn btn-sm btn-outline-primary rounded-pill mt-1" href="{% url 'chat_history' act.id %}">
-                                    <i class="bi bi-chat-dots me-1"></i>채팅 · 기록
+                                <a class="ingrid-chat" data-activity="{{ act.pk }}" href="{% url 'chat_history' act.pk %}?popup=1"
+                                   target="_blank" rel="noopener" title="{{ act.title }} 채팅 새 창 열기">
+                                    <i class="bi bi-chat-dots-fill" aria-hidden="true"></i>
+                                    <span class="visually-hidden">{{ act.title }} 채팅</span>
+                                    <span class="badge rounded-pill bg-danger position-absolute top-0 start-100 translate-middle" hidden></span>
                                 </a>
-                                {% endif %}
+                                {% else %}<span class="text-muted" aria-label="채팅방 없음">–</span>{% endif %}
                             </td>
 
                             <!-- 응시 유형 -->
@@ -127,7 +134,7 @@
                         </tr>
                         {% empty %}
                         <tr>
-                            <td colspan="8" class="py-5 text-center text-muted">
+                            <td colspan="9" class="py-5 text-center text-muted">
                                 <i class="bi bi-folder-x fs-1 opacity-25"></i>
                                 <p class="mt-3">해당 영역에 등록된 활동이 없습니다.</p>
                             </td>
@@ -244,4 +251,50 @@
     }
     .btn-sm { font-size: 0.8rem; font-weight: 600; }
 </style>
+<style>
+.ingrid-chat {
+    display:inline-grid; place-items:center; position:relative; width:36px; height:36px;
+    border-radius:50%; color:white; background:linear-gradient(135deg,#ff80b5,#8e44ad);
+    box-shadow:0 3px 9px #8e44ad36; font-size:18px;
+}
+.ingrid-chat:hover {color:white;filter:brightness(1.08)}
+.ingrid-chat .badge {font-size:12px; border:2px solid white}
+</style>
+<script>
+(() => {
+    const links = document.querySelectorAll('.ingrid-chat');
+    if (!links.length) return;
+    for (const link of links) link.onclick = event => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey) return;
+        const popup = window.open(link.href, '_blank', 'popup=yes,width=540,height=760,resizable=yes,scrollbars=yes');
+        if (popup) {
+            popup.opener = null;
+            event.preventDefault();
+        }
+    };
+    const query = new URLSearchParams({category:'{{ cat_code|escapejs }}', sub:'{{ sub_menu|escapejs }}'});
+    let pending = false;
+    async function refresh() {
+        if (document.hidden || pending) return;
+        pending = true;
+        try {
+            const res = await fetch("{% url 'chat_unread' %}?" + query, {cache:'no-store'});
+            if (!res.ok || res.redirected) return;
+            const counts = await res.json();
+            for (const link of links) {
+                const badge = link.querySelector('.badge');
+                const n = counts[link.dataset.activity];
+                badge.hidden = !n;
+                badge.textContent = n || '';
+                link.title = link.querySelector('.visually-hidden').textContent + (n ? ' · 안 읽은 메시지 ' + n + '개' : ' 새 창 열기');
+            }
+        } catch { /* 다음 갱신에서 재시도 */ }
+        finally { pending = false; }
+    }
+    refresh();
+    setInterval(refresh, 3000);
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+})();
+</script>
 {% endblock %}
