@@ -22,7 +22,7 @@ def chat_settings(activity):
     if not rooms:
         return {}
     return {
-        'mode': rooms[0].mode, 'files': rooms[0].allow_files,
+        'mode': rooms[0].mode, 'files': rooms[0].allow_files, 'limit': rooms[0].student_message_limit,
         'members': {str(s.pk): room.group_number
                     for room in rooms for s in room.members.all()},
     }
@@ -57,9 +57,12 @@ def parse_chat(post, teacher):
             groups.setdefault(key, (mode, label, data.get('files') is True, []))[3].append(student.pk)
         if mode == 'group' and sorted(groups) != list(range(1, len(groups) + 1)):
             raise ValueError
-        return [groups[key] for key in sorted(groups)]
     except (ValueError, TypeError, KeyError, OverflowError):
         raise ValueError('채팅 학생과 모둠을 확인해 주세요. 채팅 학생은 평가 대상에 포함되어야 합니다.') from None
+    limit = data.get('limit')
+    if limit is not None and (type(limit) is not int or not 1 <= limit <= 999):
+        raise ValueError('학생 채팅 제한은 1~999 사이의 정수로 입력해 주세요.')
+    return [(*groups[key], limit) for key in sorted(groups)]
 
 
 def save_chat(activity, plan):
@@ -68,14 +71,17 @@ def save_chat(activity, plan):
     existing = activity.chat_rooms.filter(archived=False).prefetch_related('members')
     # 구성원이 바뀌면 이전 대화를 새 구성원에게 노출하지 않는다.
     by_members = {(r.mode, frozenset(s.pk for s in r.members.all())): r for r in existing}
-    for index, (mode, label, files, ids) in enumerate(plan, 1):
+    for index, (mode, label, files, ids, limit) in enumerate(plan, 1):
         number = index if mode == 'group' else 1
         room = by_members.pop((mode, frozenset(ids)), None)
         if room:
             room.label, room.allow_files, room.group_number = label, files, number
-            room.save(update_fields=['label', 'allow_files', 'group_number'])
+            room.student_message_limit = limit
+            room.save(update_fields=['label', 'allow_files', 'group_number', 'student_message_limit'])
         else:
-            room = activity.chat_rooms.create(mode=mode, label=label, allow_files=files, group_number=number)
+            room = activity.chat_rooms.create(
+                mode=mode, label=label, allow_files=files, group_number=number, student_message_limit=limit,
+            )
             room.members.set(ids)
     activity.chat_rooms.filter(pk__in=[r.pk for r in by_members.values()]).update(archived=True)
 
@@ -127,6 +133,13 @@ def closed_reason(room):
     return ''
 
 
+def remaining_messages(room, user):
+    if room.student_message_limit is None or user.role != 'STUDENT':
+        return None
+    sent = room.messages.filter(author_id=user.pk).count()
+    return max(0, room.student_message_limit - sent)
+
+
 def valid_file(upload):
     if not 0 < upload.size <= 2 * 1024 * 1024:
         return False
@@ -150,6 +163,9 @@ def chat_messages(request, room_id):
             reason = closed_reason(room)
             if reason:
                 return JsonResponse({'error': reason}, status=403)
+            # 방 잠금을 유지한 상태에서 확인해 동시 전송 시에도 제한을 지킨다.
+            if remaining_messages(room, request.user) == 0:
+                return JsonResponse({'error': '허용된 채팅 횟수를 모두 사용했습니다.'}, status=403)
             if upload and not room.allow_files:
                 return JsonResponse({'error': '파일 업로드가 허용되지 않습니다.'}, status=403)
             if upload and not valid_file(upload):
@@ -180,6 +196,7 @@ def chat_messages(request, room_id):
         return JsonResponse({'error': '잘못된 메시지 번호입니다.'}, status=400)
     rows = list(room.messages.defer('attachment').filter(pk__gt=cursor).order_by('pk')[:101])
     return JsonResponse({
+        'remaining': remaining_messages(room, request.user),
         'closed': closed_reason(room), 'files': room.allow_files, 'more': len(rows) > 100,
         'messages': [{
             'id': m.pk, 'name': m.author_label, 'mine': m.author_id == request.user.pk,

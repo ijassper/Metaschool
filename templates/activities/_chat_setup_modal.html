@@ -27,6 +27,20 @@
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="닫기"></button>
             </div>
             <div class="modal-body bg-light p-4">
+                <fieldset class="bg-white rounded-4 p-3 mb-3" id="chatLimitSettings">
+                    <legend class="float-none w-auto fs-6 fw-bold mb-2">학생 채팅 제한</legend>
+                    <div class="d-flex align-items-center gap-3 flex-wrap">
+                        <label><input type="radio" name="chatLimitMode" value="unlimited" checked> 채팅 무제한</label>
+                        <div class="d-flex align-items-center gap-2">
+                            <label><input type="radio" name="chatLimitMode" value="limited" aria-label="채팅 횟수 제한"> 채팅</label>
+                            <input type="text" id="chatLimit" class="form-control text-center" style="width:5.5rem"
+                                   inputmode="numeric" pattern="[1-9][0-9]{0,2}" required disabled
+                                   placeholder="1~999" aria-label="학생별 채팅 횟수" aria-describedby="chatLimitHint">
+                            <label for="chatLimit">회까지 허용</label>
+                        </div>
+                    </div>
+                    <small id="chatLimitHint" class="d-block text-muted mt-2">학생 한 명당 1~999회까지 설정할 수 있습니다. 파일만 보내도 1회로 계산합니다.</small>
+                </fieldset>
                 <fieldset class="d-flex flex-wrap align-items-center gap-3 bg-white rounded-4 p-3">
                     <legend class="float-none w-auto fs-6 fw-bold mb-0">파일 업로드</legend>
                     <label><input type="radio" name="chatUpload" value="no" checked> 불가능</label>
@@ -89,6 +103,19 @@ document.addEventListener('DOMContentLoaded', () => {
     const students = new Map(people.map(box => [box.value, box.parentElement]));
     const targets = () => [...document.querySelectorAll('input[name=target_students]')];
     const upload = modal.querySelector('[value=yes]');
+    const limitInput = modal.querySelector('#chatLimit');
+    const limited = modal.querySelector('[value=limited]');
+    const unlimited = modal.querySelector('[value=unlimited]');
+    function syncLimit() {
+        limitInput.disabled = !limited.checked;
+        const invalid = limited.checked && !limitInput.validity.valid;
+        limitInput.classList.toggle('is-invalid', invalid);
+        limitInput.setAttribute('aria-invalid', String(invalid));
+        save.disabled = invalid || !Object.keys(members).length;
+    }
+    limited.onchange = () => { syncLimit(); limitInput.focus(); };
+    unlimited.onchange = syncLimit;
+    limitInput.oninput = syncLimit;
     let current = JSON.parse(document.getElementById('chatInitial').textContent || 'null');
     if (!current) {
         try { current = JSON.parse(field.value); } catch { current = {}; }
@@ -99,9 +126,10 @@ document.addEventListener('DOMContentLoaded', () => {
         field.value = JSON.stringify(value);
         buttons.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === (value.mode || 'off'))));
         const count = Object.keys(value.members || {}).length;
+        const allowance = value.limit ? '학생당 ' + value.limit + '회' : '채팅 무제한';
         const groups = value.mode === 'group' ? new Set(Object.values(value.members)).size + '개 모둠 · ' : '';
         document.getElementById('chatSummary').textContent = count
-            ? groups + count + '명 · 파일 업로드 ' + (value.files ? '가능' : '불가능') + ' · 선택한 버튼을 눌러 변경'
+            ? groups + count + '명 · ' + allowance + ' · 파일 업로드 ' + (value.files ? '가능' : '불가능') + ' · 선택한 버튼을 눌러 변경'
             : '채팅방을 개설하지 않습니다.';
     }
     commit(current?.members && ['direct','group'].includes(current.mode) ? current : {});
@@ -179,7 +207,7 @@ document.addEventListener('DOMContentLoaded', () => {
             ? count + '명 배정 · 현재 ' + group + '모둠' : count + '명 선택';
         modal.querySelector('#clearChat').textContent = grouped ? group + '모둠 비우기' : '선택 해제';
         modal.querySelector('#useTargets').textContent = grouped ? '미배정 평가 대상 추가' : '평가 대상 선택';
-        save.disabled = !count;
+        syncLimit();
         filter();
     }
     add.onclick = () => {
@@ -260,6 +288,8 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!students.has(id) || !Number.isInteger(members[id]) || members[id] < 1 || members[id] > people.length) delete members[id];
         }
         total = Math.max(1, ...Object.values(members));
+        limitInput.value = current.limit ?? '';
+        (current.limit == null ? unlimited : limited).checked = true;
         modal.querySelector(current.files ? '[value=yes]' : '[value=no]').checked = true;
         modal.querySelector('h5').textContent = button.textContent;
         search.value = '';
@@ -286,7 +316,7 @@ document.addEventListener('DOMContentLoaded', () => {
     save.onclick = () => {
         const used = [...new Set(Object.values(members))].sort((a,b) => a-b);
         for (const id in members) members[id] = used.indexOf(members[id]) + 1;
-        commit({mode, members, files:upload.checked});
+        commit({mode, members, files:upload.checked, limit:limited.checked ? Number(limitInput.value) : null});
         targets().forEach(t => { if (members[t.value]) t.checked = true; });
         completeStudentSelection();
         updateSummary();

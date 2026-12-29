@@ -129,3 +129,50 @@ class ActivityChatTests(TestCase):
         self.client.force_login(other)
         self.assertEqual(self.client.get(self.url).status_code, 404)
         self.assertEqual(self.client.get(reverse('chat_history', args=[self.activity.pk])).status_code, 404)
+
+    def limit_plan(self, limit, mode='group'):
+        post = self.data(mode, files=True)
+        post['chat_settings'] = json.dumps({**json.loads(post['chat_settings']), 'limit': limit})
+        return parse_chat(post, self.teacher)
+
+    def test_limit_validation_and_defaults(self):
+        self.setup_room()
+        self.assertIsNone(chat_settings(self.activity)['limit'])
+        for value in (0, -1, 1000, True, '3', 1.5):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, '1~999'):
+                self.limit_plan(value)
+        save_chat(self.activity, self.limit_plan(999, 'direct'))
+        self.assertEqual(chat_settings(self.activity)['limit'], 999)
+        self.assertEqual(self.activity.chat_rooms.filter(student_message_limit=999).count(), 3)
+
+    def test_group_allowance_is_per_student_and_teacher_exempt(self):
+        save_chat(self.activity, self.limit_plan(1))
+        room = self.activity.chat_rooms.get()
+        url = reverse('chat_messages', args=[room.pk])
+        for user in self.users[:2]:
+            self.client.force_login(user)
+            self.assertEqual(self.client.get(url).json()['remaining'], 1)
+            self.assertEqual(self.client.post(url, {'body': '  '}).status_code, 400)
+            upload = SimpleUploadedFile('example.pdf', b'%PDF-1.4')
+            self.assertEqual(self.client.post(url, {'file': upload}).status_code, 200)
+            self.assertEqual(self.client.post(url, {'body': '초과'}).status_code, 403)
+            data = self.client.get(url).json()
+            self.assertEqual(data['remaining'], 0)
+            self.assertTrue(data['messages'])
+        self.client.force_login(self.teacher)
+        self.assertIsNone(self.client.get(url).json()['remaining'])
+        for i in range(2):
+            self.assertEqual(self.client.post(url, {'body': '답변'}).status_code, 200)
+        self.assertEqual(room.messages.count(), 4)
+
+    def test_edit_direct_limit_keeps_previous_messages(self):
+        self.setup_room()
+        self.client.force_login(self.users[0])
+        self.assertEqual(self.client.post(self.url, {'body': '질문'}).status_code, 200)
+        save_chat(self.activity, self.limit_plan(1, 'direct'))
+        self.assertEqual(self.client.post(self.url, {'body': '초과'}).status_code, 403)
+        save_chat(self.activity, self.limit_plan(3, 'direct'))
+        self.assertEqual(self.client.get(self.url).json()['remaining'], 2)
+        save_chat(self.activity, self.limit_plan(None, 'direct'))
+        self.assertIsNone(self.client.get(self.url).json()['remaining'])
+        self.assertEqual(self.client.post(self.url, {'body': '다시 질문'}).status_code, 200)
