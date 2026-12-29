@@ -835,6 +835,39 @@
         font-size: 1rem !important;
         min-height: 54px;
     }
+    .prep-action-row.with-chat {flex-wrap:wrap;container-type:inline-size}
+    .prep-action-row.with-chat .btn {
+        display:flex; align-items:center; justify-content:center; white-space:nowrap;
+        padding-inline:clamp(.6rem,1vw,1.5rem)!important;
+    }
+    @container (max-width: 500px) {
+        .prep-action-row.with-chat .btn {padding-inline:.45rem!important;font-size:.9rem!important}
+        .prep-action-row.with-chat .btn i {display:none}
+    }
+    @container (max-width: 330px) {
+        .prep-action-row.with-chat .btn {width:100%}
+    }
+    .prep-chat-button {background:#f1e8ff;color:#70389c;border:2px solid #c6a6e3}
+    .prep-chat-button:hover, .prep-chat-button:focus-visible {background:#7841a2;color:white}
+    body.prep-chat-open .offcanvas-backdrop {z-index:10000}
+    body.prep-chat-open #studentActivityChat {
+        z-index:10001; inset:0; margin:auto; width:min(680px,96vw);
+        height:min(780px,94vh); height:min(780px,94dvh); border:0; border-radius:22px;
+        box-shadow:0 16px 60px rgba(42,25,64,.22); overflow:hidden;
+        transform:none; transition:opacity .16s ease;
+    }
+    body.prep-chat-open #studentActivityChat:not(.show) {opacity:0}
+    #studentActivityChat .offcanvas-header {background:#f7f3ff;color:#58317a}
+    #studentActivityChat .chat-info {
+        display:grid;grid-template-columns:max-content minmax(0,1fr);gap:.3rem 1rem;
+        font-size:.9rem;padding:.8rem 1rem;margin:0;overflow:auto;max-height:24vh;flex-shrink:0;
+        border-bottom:1px solid #efeaf6;
+    }
+    #studentActivityChat .chat-info dt {color:#655b72}
+    #studentActivityChat .chat-info dd {margin:0;overflow-wrap:anywhere}
+    #studentActivityChat .offcanvas-body {min-height:0}
+    #studentActivityChat #activityChat {min-height:min(280px,65vh)}
+    #studentActivityChat #studentChatHeading {overflow-wrap:anywhere;max-height:12vh;overflow:auto;line-height:1.45;padding-block:2px;flex:1}
     .prep-caution-card {
         background: rgba(255, 249, 219, 0.86) !important;
         border-left: 5px solid #FFC107 !important;
@@ -1162,13 +1195,19 @@
                             </div>
                         </div>
                         {% endif %}
-                        <div class="d-flex flex-column flex-sm-row gap-2 prep-action-row">
+                        <div class="d-flex flex-column flex-sm-row gap-2 prep-action-row{% if chat_room %} with-chat{% endif %}">
                             <button type="button" id="start-btn" class="btn btn-lg px-4 py-3 rounded-pill fw-bold text-white flex-fill"
                                     style="background: var(--ingrid-gradient, linear-gradient(135deg, #FF80B5 0%, #8E44AD 100%)); border: none; transition: transform 0.2s;"
                                     onmouseover="this.style.transform='scale(1.02)'"
                                     onmouseout="this.style.transform='scale(1)'">
                                 <i class="bi bi-play-circle-fill me-2"></i> {% if activity.is_notebook %}노트/연습장 작성하기{% elif activity.typing_type %}타자연습 시작하기{% else %}시험 시작하기{% endif %}
                             </button>
+                            {% if chat_room %}
+                            <button type="button" id="prepChatButton" class="btn btn-lg prep-chat-button py-3 rounded-pill fw-bold flex-fill"
+                                    data-bs-toggle="offcanvas" data-bs-target="#studentActivityChat" aria-controls="studentActivityChat" aria-haspopup="dialog">
+                                <i class="bi bi-chat-dots-fill me-2"></i> 채팅참여
+                            </button>
+                            {% endif %}
                             <a href="{% url 'dashboard' %}" class="btn btn-outline-secondary btn-lg px-4 py-3 rounded-pill fw-bold flex-fill" style="border-width: 2px; border-color: #adb5bd; color: #495057; background-color: rgba(255,255,255,0.5);">
                                 <i class="bi bi-arrow-left-circle me-2"></i> 대시보드로 돌아가기
                             </a>
@@ -1649,9 +1688,21 @@
  {% if chat_room %}
 <div class="offcanvas offcanvas-end" tabindex="-1" id="studentActivityChat" aria-labelledby="studentChatHeading">
     <div class="offcanvas-header">
-        <h5 class="fw-bold" id="studentChatHeading">{% if chat_room.mode == 'direct' %}선생님과 1:1 채팅{% else %}{{ chat_room.label }} 채팅{% endif %}</h5>
-        <button class="btn-close" type="button" data-bs-dismiss="offcanvas" aria-label="닫기"></button>
+        <h5 class="fw-bold m-0" id="studentChatHeading">
+            <i class="bi bi-chat-dots-fill me-2"></i>{{ activity.section }} <span class="mx-1 text-secondary">&gt;</span> {{ activity.title }}
+        </h5>
+        <button class="btn-close flex-shrink-0" type="button" data-bs-dismiss="offcanvas" aria-label="채팅 닫기"></button>
     </div>
+    <dl class="chat-info">
+        <dt>채팅방 종류</dt>
+        <dd>{% if chat_room.mode == 'direct' %}교사학생 1:1 채팅방{% else %}모둠별 채팅방 · {{ chat_room.label }}{% endif %}</dd>
+        <dt>활동 기간</dt>
+        <dd>{{ activity.start_time|localtime|date:"Y. m. d. H:i"|default:"시작일 미지정" }} ~ {{ activity.deadline|localtime|date:"Y. m. d. H:i"|default:"마감일 미지정" }}</dd>
+        <dt>채팅 상대</dt>
+        <dd>{% if activity.teacher.name %}{{ activity.teacher.name }} 선생님{% else %}담당 선생님{% endif %}{% if chat_room.mode == 'group' %}{% for peer in chat_room.members.all %}{% if peer.pk != student.pk %}, {{ peer.class_no }}반 {{ peer.number }}번 {{ peer.name }}{% endif %}{% endfor %}{% endif %}</dd>
+        <dt>남은 채팅 횟수</dt>
+        <dd class="fw-bold text-primary" id="chatRemaining" aria-live="polite">{% if chat_room.student_message_limit %}확인 중…{% else %}무제한{% endif %}</dd>
+    </dl>
     <div class="offcanvas-body p-0">{% include 'activities/_chat_panel.html' %}</div>
 </div>
 {% endif %}

@@ -123,8 +123,9 @@ class ActivityChatTests(TestCase):
     def test_unselected_student_and_other_teacher(self):
         self.setup_room('direct', False, (1,))
         self.client.force_login(self.users[1])
-        self.assertNotContains(self.client.get(reverse('take_test', args=[self.activity.pk])),
-                               'id="studentActivityChat"')
+        page = self.client.get(reverse('take_test', args=[self.activity.pk]))
+        self.assertNotContains(page, 'id="studentActivityChat"')
+        self.assertNotContains(page, '채팅참여')
         other = CustomUser.objects.create(username='other', email='other@example.org', role='TEACHER')
         self.client.force_login(other)
         self.assertEqual(self.client.get(self.url).status_code, 404)
@@ -176,3 +177,26 @@ class ActivityChatTests(TestCase):
         save_chat(self.activity, self.limit_plan(None, 'direct'))
         self.assertIsNone(self.client.get(self.url).json()['remaining'])
         self.assertEqual(self.client.post(self.url, {'body': '다시 질문'}).status_code, 200)
+
+    def test_preparation_chat_details_and_access(self):
+        self.teacher.name = '김교사'
+        self.teacher.save(update_fields=['name'])
+        self.setup_room('group', False, (1, 1, 2))
+        self.client.force_login(self.users[0])
+        url = reverse('take_test', args=[self.activity.pk])
+        page = self.client.get(url)
+        html = page.content.decode()
+        self.assertLess(html.index('시험 시작하기'), html.index('채팅참여'))
+        self.assertLess(html.index('채팅참여'), html.index('대시보드로 돌아가기'))
+        for text in ['채팅방 종류', '모둠별 채팅방 · 1모둠', '활동 기간', '채팅 상대',
+                     '김교사 선생님', '2반 2번 학생2', '남은 채팅 횟수', '무제한']:
+            self.assertContains(page, text)
+        details = html.split('<dl class="chat-info">')[1].split('</dl>')[0]
+        self.assertNotIn('학생1', details)
+        self.assertNotIn('학생3', details)
+        self.assertIn(timezone.localtime(self.activity.deadline).strftime('%Y. %m. %d. %H:%M'), details)
+        save_chat(self.activity, self.limit_plan(3, 'direct'))
+        page = self.client.get(url)
+        self.assertContains(page, '교사학생 1:1 채팅방')
+        self.assertContains(page, '확인 중…')
+        self.assertNotIn('학생2', page.content.decode().split('<dl class="chat-info">')[1].split('</dl>')[0])
