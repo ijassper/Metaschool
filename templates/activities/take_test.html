@@ -835,17 +835,28 @@
         font-size: 1rem !important;
         min-height: 54px;
     }
-    .prep-action-row.with-chat {flex-wrap:wrap;container-type:inline-size}
-    .prep-action-row.with-chat .btn {
-        display:flex; align-items:center; justify-content:center; white-space:nowrap;
-        padding-inline:clamp(.6rem,1vw,1.5rem)!important;
+    .prep-action-card .card-body {container-type:inline-size}
+    .prep-action-row {
+        display:grid;
+        grid-template-columns: 56fr 44fr;
     }
-    @container (max-width: 500px) {
-        .prep-action-row.with-chat .btn {padding-inline:.45rem!important;font-size:.9rem!important}
-        .prep-action-row.with-chat .btn i {display:none}
+    .prep-action-row.with-chat {grid-template-columns: 44fr 22fr 34fr}
+    .prep-action-row .btn {
+        display:flex; align-items:center; justify-content:center;
+        padding-inline:.6rem!important;
     }
-    @container (max-width: 330px) {
-        .prep-action-row.with-chat .btn {width:100%}
+    @container (max-width: 620px) {
+        .prep-action-row.with-chat {grid-template-columns: 2fr 3fr}
+        .prep-action-row.with-chat #start-btn {grid-column:1 / -1}
+    }
+    @container (max-width: 440px) {
+        .prep-action-row:not(.with-chat) {grid-template-columns:1fr}
+        .prep-action-row .btn:not(#start-btn) {padding-inline:.35rem!important;font-size:.9rem!important}
+        .prep-action-row .btn:not(#start-btn) i {display:none}
+    }
+    @container (max-width: 270px) {
+        .prep-action-row.with-chat {grid-template-columns:1fr}
+        .prep-action-row.with-chat .btn:not(#start-btn) {width:90%;justify-self:center}
     }
     .prep-chat-button {background:#f1e8ff;color:#70389c;border:2px solid #c6a6e3}
     .prep-chat-button:hover, .prep-chat-button:focus-visible {background:#7841a2;color:white}
@@ -1211,7 +1222,7 @@
                             </div>
                         </div>
                         {% endif %}
-                        <div class="d-flex flex-column flex-sm-row gap-2 prep-action-row{% if chat_room %} with-chat{% endif %}">
+                        <div class="gap-2 prep-action-row{% if chat_room %} with-chat{% endif %}">
                             <button type="button" id="start-btn" class="btn btn-lg px-4 py-3 rounded-pill fw-bold text-white flex-fill"
                                     style="background: var(--ingrid-gradient, linear-gradient(135deg, #FF80B5 0%, #8E44AD 100%)); border: none; transition: transform 0.2s;"
                                     onmouseover="this.style.transform='scale(1.02)'"
