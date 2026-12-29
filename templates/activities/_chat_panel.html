@@ -1,4 +1,4 @@
-<div id="activityChat" class="d-flex flex-column h-100" {% if chat_room %}data-url="{% url 'chat_messages' chat_room.pk %}"{% endif %}>
+<div id="activityChat" class="d-flex flex-column h-100" {% if chat_room %}data-unread="{% url 'student_unread' chat_room.pk %}" data-read="{% url 'chat_read' chat_room.pk 0 %}" data-url="{% url 'chat_messages' chat_room.pk %}"{% endif %}>
     <div class="small px-3 py-2 text-secondary">대화는 저장되며 담당 교사가 열람할 수 있습니다.</div>
     <div id="chatFeed" role="log" aria-label="대화 내용" class="flex-grow-1 overflow-auto p-3" style="background:#f6f4fb;min-height:0"></div>
     <div id="chatState" role="status" class="small text-secondary px-3 py-2"></div>
@@ -8,9 +8,16 @@
             <textarea class="form-control" rows="2" name="body" maxlength="2000" aria-label="메시지" placeholder="메시지 입력"></textarea>
             <button type="submit" class="btn btn-primary rounded-3 text-nowrap">전송</button>
         </div>
-        <label class="mt-2 small text-muted" id="chatUpload" hidden>파일 첨부 · PDF, PNG, JPG (2MB 이하)
-            <input class="form-control form-control-sm mt-1" type="file" name="file" accept=".pdf,.jpg,.jpeg,.png" disabled>
-        </label>
+        <div id="chatUpload" class="mt-2 small text-secondary" hidden>
+            <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill" id="pickAttachment" aria-label="파일 첨부"><i class="bi bi-paperclip"></i> 첨부</button>
+            <input type="file" name="file" accept=".pdf,.jpg,.jpeg,.png" hidden disabled>
+            <span id="dropTip">입력란에 파일 놓기 · PNG, JPG, PDF 2MB 이하</span>
+            <span id="attachmentDraft" hidden>
+                <img width="42" height="42" class="rounded" style="object-fit:cover" alt="첨부 미리보기" hidden>
+                <span class="text-break"></span>
+                <button type="button" class="btn-close" aria-label="첨부 취소"></button>
+            </span>
+        </div>
         <div role="alert" class="small text-danger mt-1"></div>
     </form>
 </div>
@@ -23,20 +30,83 @@
     const feed = panel.querySelector('#chatFeed');
     const state = panel.querySelector('#chatState');
     const form = panel.querySelector('form');
-    const send = form.querySelector('button');
+    const send = form.querySelector('[type=submit]');
     const file = form.elements.file;
     const error = form.querySelector('[role=alert]');
+    const draft = form.querySelector('#attachmentDraft');
+    const preview = draft.querySelector('img');
+    const badge = document.getElementById('studentUnread');
+    let attachment = null, badgeVersion = 0;
+    function setAttachment(item) {
+        if (preview.src) URL.revokeObjectURL(preview.src);
+        preview.removeAttribute('src');
+        attachment = item;
+        file.value = '';
+        draft.hidden = !item;
+        form.querySelector('#dropTip').hidden = !!item;
+        draft.querySelector('span').textContent = item?.name || '';
+        preview.hidden = !item || !/\.(png|jpe?g)$/i.test(item.name);
+        if (!preview.hidden) preview.src = URL.createObjectURL(item);
+    }
+    function attach(files) {
+        if (file.disabled || form.hidden || !files.length) return;
+        if (files.length !== 1 || !/\.(pdf|png|jpe?g)$/i.test(files[0].name) ||
+            !files[0].size || files[0].size > 2097152) {
+            setAttachment(null);
+            error.textContent = '2MB 이하의 PDF, PNG, JPG 파일 한 개를 선택해 주세요.';
+            return;
+        }
+        error.textContent = '';
+        setAttachment(files[0]);
+        form.elements.body.focus();
+    }
+    form.querySelector('#pickAttachment').onclick = () => file.click();
+    file.onchange = () => attach(file.files);
+    draft.querySelector('button').onclick = () => setAttachment(null);
+    form.ondragover = event => {
+        if (!event.dataTransfer.types.includes('Files')) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = file.disabled ? 'none' : 'copy';
+        if (!file.disabled) form.elements.body.classList.add('border-primary', 'bg-light');
+    };
+    function clearDrop() {
+        form.elements.body.classList.remove('border-primary', 'bg-light');
+    }
+    form.ondragleave = clearDrop;
+    form.ondrop = event => {
+        event.preventDefault();
+        clearDrop();
+        attach(event.dataTransfer.files);
+    };
+    async function refreshBadge() {
+        if (!badge || document.hidden) return;
+        const seq = ++badgeVersion;
+        try {
+            const res = await fetch(panel.dataset.unread, {cache:'no-store'});
+            if (seq !== badgeVersion) return;
+            if (res.status === 404 || res.redirected) { badge.hidden = true; return; }
+            if (!res.ok) return;
+            const {count} = await res.json();
+            if (seq !== badgeVersion) return;
+            badge.hidden = !count;
+            badge.textContent = count || '';
+            badge.setAttribute('aria-label', '안 읽은 메시지 ' + count + '개');
+        } catch { /* 다음 갱신 때 재시도 */ }
+    }
     let cursor = 0, timer, version = 0, url, pending, running = false;
     let acknowledged = 0, saving = false;
     async function markRead() {
-        if (!picker || saving || !running || !document.hasFocus() || document.hidden ||
+        if ((drawer && !drawer.classList.contains('show')) || saving || !running || !document.hasFocus() || document.hidden ||
             cursor <= acknowledged || feed.scrollHeight - feed.scrollTop - feed.clientHeight > 8) return;
         const generation = version, id = cursor;
-        const endpoint = picker.selectedOptions[0].dataset.read.replace(/0\/$/, id + '/');
+        const endpoint = (picker ? picker.selectedOptions[0] : panel).dataset.read.replace(/0\/$/, id + '/');
         saving = true;
         try {
             const res = await fetch(endpoint, {method:'POST', headers:{'X-CSRFToken':form.elements.csrfmiddlewaretoken.value}});
-            if (res.ok && !res.redirected && version === generation) acknowledged = id;
+            if (res.ok && !res.redirected && version === generation) {
+                acknowledged = id;
+                refreshBadge();
+            }
         } catch { /* 다음 조회에서 재시도 */ }
         finally { saving = false; }
     }
@@ -56,6 +126,16 @@
             link.download = message.filename;
             link.className = 'd-block text-reset';
             link.textContent = '📎 ' + message.filename;
+            if (/\.(png|jpe?g)$/i.test(message.filename)) {
+                const image = document.createElement('img');
+                image.loading = 'lazy';
+                image.alt = message.filename;
+                image.className = 'd-block rounded-3 my-1';
+                image.style.cssText = 'width:200px;max-width:100%;height:150px;object-fit:contain';
+                image.onerror = () => image.remove();
+                image.src = message.url + '?thumbnail=1';
+                link.prepend(image);
+            }
             bubble.append(link);
         }
         row.append(title, bubble);
@@ -89,10 +169,10 @@
                 : !cursor ? '첫 메시지를 보내 보세요.' : '';
             state.textContent = data.closed || allowance;
             form.hidden = Boolean(data.closed) || exhausted;
-            if (!data.files) file.value = '';
+            if (!data.files && attachment) setAttachment(null);
             panel.querySelector('#chatUpload').hidden = file.disabled = !data.files;
             if (bottom) feed.scrollTop = feed.scrollHeight;
-            if (picker && !data.more) requestAnimationFrame(markRead);
+            if (!data.more) requestAnimationFrame(markRead);
             if (data.more) delay = 0;
             else if (data.closed && !drawer) delay = 10000;
         } catch {
@@ -110,6 +190,7 @@
             cursor = acknowledged = 0;
             feed.replaceChildren();
             form.reset();
+            setAttachment(null);
             form.hidden = true;
             send.disabled = false;
             error.textContent = '';
@@ -122,13 +203,12 @@
         event.preventDefault();
         event.stopPropagation();
         if (send.disabled || form.hidden) return;
-        if (!form.elements.body.value.trim() && !file.files.length) return;
-        if (file.files[0]?.size > 2097152) {
-            error.textContent = '2MB 이하 파일을 선택해 주세요.';
-            return;
-        }
+        if (!form.elements.body.value.trim() && !attachment) return;
         const generation = version;
         const payload = new FormData(form);
+        const sentFile = attachment;
+        payload.delete('file');
+        if (sentFile) payload.set('file', sentFile);
         send.disabled = true;
         error.textContent = '';
         try {
@@ -138,7 +218,7 @@
             if (!res.ok) error.textContent = data.error;
             else {
                 if (form.elements.body.value === payload.get('body')) form.elements.body.value = '';
-                file.value = '';
+                if (sentFile === attachment) setAttachment(null);
                 feed.scrollTop = feed.scrollHeight;
             }
         } catch {
@@ -150,6 +230,8 @@
             }
         }
     };
+    feed.addEventListener('scroll', markRead);
+    window.addEventListener('focus', markRead);
     if (picker) {
         const options = Array.from(picker.options, option => [option, option.text]);
         let refreshing = false;
@@ -170,11 +252,15 @@
         }
         refreshRooms();
         setInterval(refreshRooms, 3000);
-        feed.addEventListener('scroll', markRead);
-        window.addEventListener('focus', markRead);
+
         picker.onchange = openRoom;
         openRoom();
     } else {
+        if (badge) {
+            refreshBadge();
+            setInterval(() => { if (!running) refreshBadge(); }, 3000);
+            document.addEventListener('visibilitychange', refreshBadge);
+        }
         drawer.addEventListener('show.bs.offcanvas', event => {
             document.body.classList.toggle('prep-chat-open', event.relatedTarget?.id === 'prepChatButton');
         });
@@ -182,6 +268,7 @@
         drawer.addEventListener('hidden.bs.offcanvas', () => {
             document.body.classList.remove('prep-chat-open');
             running = false;
+            refreshBadge();
             clearTimeout(timer);
             pending?.abort();
         });

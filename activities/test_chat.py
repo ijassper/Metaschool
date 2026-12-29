@@ -65,6 +65,48 @@ class ActivityChatTests(TestCase):
         self.assertEqual(self.client.get(counts, query).json(), {})
         self.assertEqual(self.client.post(read(last)).status_code, 404)
 
+    def test_student_unread_is_personal(self):
+        self.setup_room('group', True, (1, 1, 2))
+        counts = reverse('student_unread', args=[self.room.pk])
+        for user in [self.teacher, self.users[0], self.users[1]]:
+            self.client.force_login(user)
+            self.assertEqual(self.client.post(self.url, {'body':'대화'}).status_code, 200)
+        first, own, last = self.room.messages.order_by('pk')
+        def read(message):
+            return self.client.post(reverse('chat_read', args=[self.room.pk, message.pk]))
+        self.client.force_login(self.users[0])
+        self.assertEqual(self.client.get(counts).json()['count'], 2)
+        self.assertEqual(read(first).status_code, 204)
+        self.assertEqual(self.client.get(counts).json()['count'], 1)
+        read(last)
+        read(first)
+        self.assertEqual(self.client.get(counts).json()['count'], 0)
+        self.client.force_login(self.users[1])
+        self.assertEqual(self.client.get(counts).json()['count'], 2)
+        self.client.force_login(self.users[2])
+        self.assertEqual(self.client.get(counts).status_code, 404)
+        self.assertEqual(read(last).status_code, 404)
+        self.room.refresh_from_db()
+        self.assertEqual(self.room.teacher_read_id, 0)
+
+    def test_private_thumbnail(self):
+        from io import BytesIO
+        from PIL import Image
+        self.setup_room('group', True, (1, 1, 2))
+        data = BytesIO()
+        Image.new('RGBA', (800, 600), 'blue').save(data, 'PNG')
+        self.client.force_login(self.users[0])
+        upload = SimpleUploadedFile('sample.PNG', data.getvalue())
+        self.assertEqual(self.client.post(self.url, {'file':upload, 'body':'사진'}).status_code, 200)
+        link = self.client.get(self.url).json()['messages'][0]['url']
+        self.client.force_login(self.users[1])
+        response = self.client.get(link, {'thumbnail':'1'})
+        self.assertEqual(response['Content-Type'], 'image/jpeg')
+        self.assertEqual(Image.open(BytesIO(response.content)).size, (400, 300))
+        self.assertEqual(self.client.get(link).content, data.getvalue())
+        self.client.force_login(self.users[2])
+        self.assertEqual(self.client.get(link, {'thumbnail':'1'}).status_code, 404)
+
     def test_create_and_edit(self):
         url = reverse('unified_create')
         self.assertContains(self.client.get(url), 'id="chatModes"', count=1)

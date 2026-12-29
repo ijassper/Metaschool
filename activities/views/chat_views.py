@@ -1,4 +1,7 @@
 import json
+from io import BytesIO
+
+from PIL import Image, ImageOps
 from pathlib import Path
 
 from django.contrib.auth.decorators import login_required
@@ -14,7 +17,7 @@ from django.views.decorators.http import require_http_methods
 
 from accounts.decorators import teacher_required
 from accounts.models import Student
-from ..models import Activity, ActivityChatRoom, ActivityChatMessage
+from ..models import Activity, ActivityChatRoom, ActivityChatMessage, StudentChatRead
 from .main_views import get_accessible_students
 
 
@@ -120,12 +123,31 @@ def chat_unread(request):
 
 
 @login_required
-@teacher_required
+@never_cache
+@require_http_methods(['GET'])
+def student_unread(request, room_id):
+    if request.user.role != 'STUDENT':
+        raise Http404
+    room, _ = authorized_room(request, room_id)
+    last = StudentChatRead.objects.filter(room=room, user=request.user).values_list(
+        'last_read_id', flat=True).first() or 0
+    count = room.messages.filter(pk__gt=last).exclude(author=request.user).count()
+    return JsonResponse({'count': count})
+
+
+@login_required
 @require_http_methods(['POST'])
 def chat_read(request, room_id, message_id):
-    room = get_object_or_404(ActivityChatRoom, pk=room_id, activity__teacher=request.user)
+    room, _ = authorized_room(request, room_id)
     if not room.messages.filter(pk=message_id).exists():
         raise Http404
+    if request.user.role == 'STUDENT':
+        receipt, created = StudentChatRead.objects.get_or_create(
+            room=room, user=request.user, defaults={'last_read_id': message_id})
+        if not created:
+            StudentChatRead.objects.filter(pk=receipt.pk, last_read_id__lt=message_id).update(
+                last_read_id=message_id)
+        return HttpResponse(status=204)
     ActivityChatRoom.objects.filter(pk=room.pk, teacher_read_id__lt=message_id).update(
         teacher_read_id=message_id)
     return HttpResponse(status=204)
@@ -265,6 +287,20 @@ def chat_messages(request, room_id):
 def chat_attachment(request, room_id, message_id):
     room, _ = authorized_room(request, room_id)
     message = get_object_or_404(room.messages, pk=message_id, attachment__isnull=False)
+    if request.GET.get('thumbnail') == '1':
+        try:
+            with Image.open(BytesIO(message.attachment), formats=['PNG', 'JPEG']) as image:
+                if image.width * image.height > 20000000:
+                    raise Http404
+                image.thumbnail((400, 320))
+                thumb = ImageOps.exif_transpose(image).convert('RGB')
+                thumb.info.clear()
+                response = HttpResponse(content_type='image/jpeg')
+                thumb.save(response, 'JPEG', quality=83)
+        except (ValueError, OSError, SyntaxError, Image.DecompressionBombError):
+            raise Http404
+        response['X-Content-Type-Options'] = 'nosniff'
+        return response
     response = HttpResponse(bytes(message.attachment), content_type='application/octet-stream')
     response['Content-Disposition'] = content_disposition_header(True, message.filename)
     response['X-Content-Type-Options'] = 'nosniff'

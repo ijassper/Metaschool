@@ -1219,9 +1219,10 @@
                                 <i class="bi bi-play-circle-fill me-2"></i> {% if activity.is_notebook %}노트/연습장 작성하기{% elif activity.typing_type %}타자연습 시작하기{% else %}시험 시작하기{% endif %}
                             </button>
                             {% if chat_room %}
-                            <button type="button" id="prepChatButton" class="btn btn-lg prep-chat-button py-3 rounded-pill fw-bold flex-fill"
+                            <button type="button" id="prepChatButton" class="btn btn-lg position-relative prep-chat-button py-3 rounded-pill fw-bold flex-fill"
                                     data-bs-toggle="offcanvas" data-bs-target="#studentActivityChat" aria-controls="studentActivityChat" aria-haspopup="dialog">
                                 <i class="bi bi-chat-dots-fill me-2"></i> 채팅참여
+                                <span id="studentUnread" class="badge rounded-pill bg-danger position-absolute border border-2 border-white" style="right:-4px;top:-8px;font-size:13px" aria-live="polite" hidden></span>
                             </button>
                             {% endif %}
                             <a href="{% url 'dashboard' %}" class="btn btn-outline-secondary btn-lg px-4 py-3 rounded-pill fw-bold flex-fill" style="border-width: 2px; border-color: #adb5bd; color: #495057; background-color: rgba(255,255,255,0.5);">

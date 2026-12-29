@@ -1538,6 +1538,15 @@ class ActivityChatRoom(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
 
+class StudentChatRead(models.Model):
+    room = models.ForeignKey(ActivityChatRoom, on_delete=models.CASCADE)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    last_read_id = models.PositiveBigIntegerField(default=0)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['room', 'user'], name='student_room_read')]
+
+
 class ActivityChatMessage(models.Model):
     room = models.ForeignKey(ActivityChatRoom, on_delete=models.CASCADE, related_name='messages')
     author = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)

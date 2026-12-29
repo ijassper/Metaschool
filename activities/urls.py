@@ -31,6 +31,7 @@ from .views.attendance_views import (
 from .views import chat_views
 
 urlpatterns = [
+    path('chat/room/<int:room_id>/unread/', chat_views.student_unread, name='student_unread'),
     path('chat/unread/', chat_views.chat_unread, name='chat_unread'),
     path('chat/room/<int:room_id>/read/<int:message_id>/', chat_views.chat_read, name='chat_read'),
     path('chat/activity/<int:activity_id>/', chat_views.chat_history, name='chat_history'),
