@@ -91,6 +91,7 @@ class ActivityChatTests(TestCase):
         self.assertEqual(self.client.post(self.url, {'file': file}).status_code, 403)
         self.activity.deadline = timezone.now() - timedelta(seconds=1)
         self.activity.is_force_open = True
+        self.activity.allow_edit_after_submission = False
         self.activity.save()
         for user in [self.users[0], self.teacher]:
             self.client.force_login(user)
@@ -200,3 +201,28 @@ class ActivityChatTests(TestCase):
         self.assertContains(page, '교사학생 1:1 채팅방')
         self.assertContains(page, '확인 중…')
         self.assertNotIn('학생2', page.content.decode().split('<dl class="chat-info">')[1].split('</dl>')[0])
+
+    def test_teacher_toggle_reopens_editable_chat_and_retains_limits(self):
+        save_chat(self.activity, self.limit_plan(1))
+        room = self.activity.chat_rooms.get()
+        url = reverse('chat_messages', args=[room.pk])
+        toggle = reverse('toggle_activity_status', args=[self.activity.pk])
+        self.activity.deadline = timezone.now() - timedelta(minutes=5)
+        self.activity.allow_edit_after_submission = True
+        self.activity.save()
+        self.client.force_login(self.users[0])
+        self.assertEqual(self.client.post(url, {'body': '마감'}).status_code, 403)
+        self.client.force_login(self.teacher)
+        self.client.post(toggle)
+        self.assertEqual(self.client.get(url).json()['closed'], '')
+        self.assertEqual(self.client.post(url, {'body': '다시 시작'}).status_code, 200)
+        self.client.force_login(self.users[0])
+        self.assertEqual(self.client.get(url).json()['closed'], '')
+        self.assertEqual(self.client.post(url, {'body': '질문'}).status_code, 200)
+        self.assertEqual(self.client.post(url, {'body': '횟수 초과'}).status_code, 403)
+        self.client.force_login(self.teacher)
+        self.client.post(toggle)
+        self.client.force_login(self.users[1])
+        self.assertTrue(self.client.get(url).json()['closed'])
+        self.assertEqual(self.client.post(url, {'body': '중지'}).status_code, 403)
+        self.assertEqual(len(self.client.get(url).json()['messages']), 2)

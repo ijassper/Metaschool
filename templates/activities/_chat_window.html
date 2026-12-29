@@ -1,0 +1,61 @@
+<script>
+(() => {
+    const chat = document.getElementById('studentActivityChat');
+    const header = chat.querySelector('.offcanvas-header');
+    const grip = chat.querySelector('.chat-grip');
+    const reset = chat.querySelector('.chat-reset');
+    let action = null;
+    const clamp = (n, low, high) => Math.max(low, Math.min(n, high));
+
+    function position(rect, dx = 0, dy = 0, resize = false) {
+        const viewport = window.visualViewport;
+        const maxW = viewport?.width || window.innerWidth;
+        const maxH = viewport?.height || window.innerHeight;
+        const width = clamp(rect.width + (resize ? dx : 0), Math.min(330, maxW), maxW);
+        const height = clamp(rect.height + (resize ? dy : 0), Math.min(420, maxH), maxH);
+        const left = clamp(rect.left + (resize ? 0 : dx), 0, maxW - width);
+        const top = clamp(rect.top + (resize ? 0 : dy), 0, maxH - height);
+        chat.classList.add('chat-floating');
+        Object.assign(chat.style, {
+            margin:'0', right:'auto', bottom:'auto', left:left + 'px', top:top + 'px',
+            width:width + 'px', height:height + 'px'
+        });
+    }
+
+    function restore() {
+        action = null;
+        chat.classList.remove('chat-floating');
+        for (const property of ['margin','right','bottom','left','top','width','height']) {
+            chat.style.removeProperty(property);
+        }
+    }
+    reset.onclick = restore;
+    chat.addEventListener('hidden.bs.offcanvas', restore);
+    for (const handle of [header, grip]) {
+        handle.addEventListener('pointerdown', event => {
+            if (!event.isPrimary || event.button !== 0 || (handle === header && event.target.closest('button'))) return;
+            event.preventDefault();
+            handle.setPointerCapture(event.pointerId);
+            action = {id:event.pointerId, x:event.clientX, y:event.clientY, rect:chat.getBoundingClientRect()};
+        });
+        handle.addEventListener('pointermove', event => {
+            if (action?.id !== event.pointerId) return;
+            position(action.rect, event.clientX - action.x, event.clientY - action.y, handle === grip);
+        });
+        handle.addEventListener('lostpointercapture', () => { action = null; });
+    }
+    grip.addEventListener('keydown', event => {
+        const delta = {ArrowLeft:[-20,0], ArrowRight:[20,0], ArrowUp:[0,-20], ArrowDown:[0,20]}[event.key];
+        if (!delta) return;
+        event.preventDefault();
+        position(chat.getBoundingClientRect(), delta[0], delta[1], true);
+    });
+    function fit() {
+        if (chat.classList.contains('chat-floating') && chat.classList.contains('show')) {
+            position(chat.getBoundingClientRect());
+        }
+    }
+    window.addEventListener('resize', fit);
+    window.visualViewport?.addEventListener('resize', fit);
+})();
+</script>

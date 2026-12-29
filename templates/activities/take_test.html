@@ -857,7 +857,23 @@
         transform:none; transition:opacity .16s ease;
     }
     body.prep-chat-open #studentActivityChat:not(.show) {opacity:0}
-    #studentActivityChat .offcanvas-header {background:#f7f3ff;color:#58317a}
+    #studentActivityChat .offcanvas-header {
+        background:#f7f3ff;color:#58317a;cursor:move;touch-action:none;user-select:none;gap:.6rem;
+    }
+    #studentActivityChat .chat-reset {color:inherit;cursor:pointer;padding:.2rem .4rem}
+    #studentActivityChat .chat-grip {
+        position:absolute;right:0;bottom:0;width:32px;height:32px;z-index:2;
+        background:transparent;border:0;color:#7547a1;cursor:nwse-resize;touch-action:none;
+    }
+    #studentActivityChat .chat-grip::after {
+        content:'';position:absolute;inset:6px 7px 7px 6px;
+        background:repeating-linear-gradient(135deg,transparent 0 3px,currentColor 3px 5px);
+        clip-path:polygon(100% 0,100% 100%,0 100%);
+    }
+    #studentActivityChat .offcanvas-body {padding-bottom:16px!important}
+    #studentActivityChat.chat-floating {border-radius:18px;overflow:hidden;box-shadow:0 12px 42px #291a4933}
+    #studentActivityChat.chat-floating .chat-info {max-height:min(22vh,135px)}
+    #studentActivityChat.chat-floating #activityChat {min-height:210px}
     #studentActivityChat .chat-info {
         display:grid;grid-template-columns:max-content minmax(0,1fr);gap:.3rem 1rem;
         font-size:.9rem;padding:.8rem 1rem;margin:0;overflow:auto;max-height:24vh;flex-shrink:0;
@@ -1687,10 +1703,12 @@
 
  {% if chat_room %}
 <div class="offcanvas offcanvas-end" tabindex="-1" id="studentActivityChat" aria-labelledby="studentChatHeading">
-    <div class="offcanvas-header">
+    <div class="offcanvas-header" title="제목을 끌어 채팅창 이동">
+        <i class="bi bi-grip-vertical" aria-hidden="true"></i>
         <h5 class="fw-bold m-0" id="studentChatHeading">
             <i class="bi bi-chat-dots-fill me-2"></i>{{ activity.section }} <span class="mx-1 text-secondary">&gt;</span> {{ activity.title }}
         </h5>
+        <button class="btn chat-reset flex-shrink-0" type="button" title="기본 위치와 크기로 복원" aria-label="채팅창 위치와 크기 복원"><i class="bi bi-arrow-counterclockwise"></i></button>
         <button class="btn-close flex-shrink-0" type="button" data-bs-dismiss="offcanvas" aria-label="채팅 닫기"></button>
     </div>
     <dl class="chat-info">
@@ -1704,7 +1722,9 @@
         <dd class="fw-bold text-primary" id="chatRemaining" aria-live="polite">{% if chat_room.student_message_limit %}확인 중…{% else %}무제한{% endif %}</dd>
     </dl>
     <div class="offcanvas-body p-0">{% include 'activities/_chat_panel.html' %}</div>
+    <button class="chat-grip" type="button" title="끌어서 크기 변경" aria-label="채팅창 크기 변경 (방향키)"></button>
 </div>
+{% include 'activities/_chat_window.html' %}
 {% endif %}
 <div class="modal fade" id="submitModal" tabindex="-1" aria-hidden="true" data-bs-backdrop="static">
   <div class="modal-dialog modal-dialog-centered">

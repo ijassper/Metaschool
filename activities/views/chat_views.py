@@ -101,6 +101,10 @@ def chat_history(request, activity_id):
     return render(request, 'activities/chat_history.html', {'activity': activity, 'rooms': rooms})
 
 
+def manually_open_for_chat(activity):
+    return activity.is_force_open and activity.allow_edit_after_submission and not activity.is_paused
+
+
 def authorized_room(request, room_id, writing=False):
     rooms = ActivityChatRoom.objects.select_related('activity')
     if writing:
@@ -115,7 +119,7 @@ def authorized_room(request, room_id, writing=False):
     student = Student.objects.filter(email=user.email).first()
     if not student or not room.members.filter(pk=student.pk, activities=activity).exists():
         raise Http404
-    if activity.start_time and timezone.now() < activity.start_time:
+    if activity.start_time and timezone.now() < activity.start_time and not manually_open_for_chat(activity):
         raise Http404
     return room, f'{student.class_no}반 {student.number}번 {student.name}'
 
@@ -125,9 +129,13 @@ def closed_reason(room):
     now = timezone.now()
     if room.archived:
         return '보관된 채팅방입니다.'
+    if activity.is_paused:
+        return '교사가 활동을 일시 중지했습니다. 대화만 볼 수 있습니다.'
+    if manually_open_for_chat(activity):
+        return ''
     if activity.deadline and now >= activity.deadline:
         return '제출 기한이 지나 대화만 볼 수 있습니다.'
-    if (activity.is_paused or (activity.start_time and now < activity.start_time)
+    if ((activity.start_time and now < activity.start_time)
             or (not activity.is_schedule_controlled and not activity.is_active and not activity.is_force_open)):
         return '응시 기간 중에만 채팅할 수 있습니다.'
     return ''

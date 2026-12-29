@@ -80,7 +80,7 @@
             if (!data.files) file.value = '';
             panel.querySelector('#chatUpload').hidden = file.disabled = !data.files;
             if (data.more) delay = 0;
-            else if (data.closed) delay = 30000;
+            else if (data.closed && !drawer) delay = 10000;
         } catch {
             if (!controller.signal.aborted) state.textContent = '연결을 확인하는 중입니다. 자동으로 다시 시도합니다.';
         } finally {
