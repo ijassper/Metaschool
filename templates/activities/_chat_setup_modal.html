@@ -52,7 +52,7 @@
                 <section class="mb-3">
                     <div class="d-flex align-items-center justify-content-between rounded-3 px-3 py-2 mb-2" style="background:#e9e2ff">
                         <strong>{{ grade.grade }}학년 {{ cls.class_no }}반</strong>
-                        <button type="button" class="btn btn-sm btn-light rounded-pill">표시 학생 선택</button>
+                        <button type="button" class="btn btn-sm btn-light rounded-pill">전체 선택</button>
                     </div>
                     <div class="chat-grid">
                     {% for s in cls.students %}
@@ -251,6 +251,9 @@ document.addEventListener('DOMContentLoaded', () => {
     buttons.forEach(button => button.onclick = () => {
         mode = button.dataset.mode;
         if (mode === 'off') return commit({});
+        roster.querySelectorAll('section button').forEach(select => {
+            select.textContent = mode === 'group' ? '남은 모든 학생 선택' : '전체 선택';
+        });
         members = current.mode === mode ? {...current.members} : {};
         group = 1;
         for (const id in members) {
