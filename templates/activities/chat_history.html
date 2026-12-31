@@ -18,18 +18,19 @@
         #roomTitle {overflow-wrap:anywhere;max-height:5em;overflow:auto}
         #downloadChat {margin-left:auto;white-space:nowrap}
         #roomList {overflow:auto;overscroll-behavior:contain;overflow-anchor:none}
-        #roomList button {display:flex;align-items:center;gap:8px;color:#68717b;padding:14px;text-align:left;width:100%;border:0;border-bottom:1px solid #f1edf4;background:white;font-size:.92rem;overflow-wrap:anywhere}
+        #roomList button {display:flex;align-items:center;gap:6px;color:#68717b;padding:6px 14px;line-height:1.4;min-height:34px;text-align:left;width:100%;border:0;border-bottom:1px solid #f1edf4;background:white;font-size:.92rem;overflow-wrap:anywhere}
         #roomList button.opened {color:#111;font-weight:700}
         #roomList button:hover,#roomList button:focus-visible {background:#faf6fc}
         #roomList button[aria-current=true] {background:#f5eafb;box-shadow:inset 4px 0 #a448ac}
-        #roomList .unread {background:#ce2848;color:white;border-radius:1rem;padding:.1rem .45rem;margin-left:auto;font-size:.82em}
+        #roomList .unread {background:#ce2848;color:white;border-radius:1rem;flex:none;min-width:20px;padding:0 6px;line-height:20px;text-align:center;font-size:12px;font-weight:700}
         #roomList .unread:empty {display:none}
         #conversation #activityChat {flex:1;min-height:0}
         #conversation #chatFeed {min-height:0}
         #conversation #chatState:empty {display:none}
         @media(max-width:640px){
             .teacher-chat {grid-template-columns:32% minmax(0,1fr)}
-            .chat-heading,#roomList button {padding:9px;font-size:.82rem;gap:4px}
+            .chat-heading {padding:9px;font-size:.82rem}
+            #roomList button {padding:5px 8px;font-size:.82rem;gap:4px}
             #downloadChat span {display:none}
             #conversation form {padding:6px!important}
             #conversation textarea {min-width:0}
