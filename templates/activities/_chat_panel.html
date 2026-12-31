@@ -6,7 +6,7 @@
         {% csrf_token %}
         <div class="d-flex gap-2">
             <textarea class="form-control" rows="2" name="body" maxlength="2000" aria-label="메시지" placeholder="메시지 입력"></textarea>
-            <button type="submit" class="btn btn-primary rounded-3 text-nowrap">전송</button>
+            <button type="submit" class="btn btn-primary rounded-3 text-nowrap"{% if teacher_chat %} aria-keyshortcuts="Control+Enter"{% endif %}>전송{% if teacher_chat %}<small class="d-block">(Ctrl+Enter)</small>{% endif %}</button>
         </div>
         <div id="chatUpload" class="mt-2 small text-secondary" hidden>
             <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill" id="pickAttachment" aria-label="파일 첨부"><i class="bi bi-paperclip"></i> 첨부</button>
@@ -247,6 +247,12 @@
         if (running && !document.hidden) poll();
     });
     if (picker) {
+        form.elements.body.addEventListener('keydown', event => {
+            if (event.key !== 'Enter' || !event.ctrlKey || event.altKey || event.shiftKey ||
+                event.metaKey || event.isComposing || event.keyCode === 229) return;
+            event.preventDefault();
+            if (!event.repeat && !send.disabled && !form.hidden) form.requestSubmit(send);
+        });
         const options = Array.from(picker.options, option => [option, option.text]);
         let refreshing = false;
         async function refreshRooms() {

@@ -49,7 +49,10 @@ class ActivityChatTests(TestCase):
         page = self.client.get(reverse('unified_list'), query)
         self.assertContains(page, 'ingrid-chat')
         self.assertLess(page.content.index('>채팅</th>'.encode()), page.content.index('>응시 유형</th>'.encode()))
-        self.assertContains(self.client.get(reverse('chat_history', args=[self.activity.pk]), {'popup':1}), 'roomPicker')
+        popup = self.client.get(reverse('chat_history', args=[self.activity.pk]), {'popup': 1})
+        self.assertContains(popup, 'roomPicker')
+        self.assertContains(popup, 'aria-keyshortcuts="Control+Enter"')
+        self.assertContains(popup, '(Ctrl+Enter)')
         self.assertEqual(self.client.get(counts, query).json(), {str(self.activity.pk):3})
         def read(msg):
             return reverse('chat_read', args=[self.room.pk, msg.pk])

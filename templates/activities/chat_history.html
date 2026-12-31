@@ -25,7 +25,7 @@
         {% endfor %}
     </select>
     <div id="conversation" class="rounded-4 bg-white shadow-sm overflow-hidden" style="height:65vh;min-height:360px">
-        {% include 'activities/_chat_panel.html' %}
+        {% include 'activities/_chat_panel.html' with teacher_chat=True %}
     </div>
     {% else %}<p>개설된 채팅방이 없습니다.</p>{% endif %}
 </div>
