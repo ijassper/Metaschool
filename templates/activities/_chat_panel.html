@@ -260,17 +260,18 @@
             if (!event.repeat && !send.disabled && !form.hidden) form.requestSubmit(send);
         });
         const list = picker.querySelector('#roomList');
-        const summary = picker.querySelector('summary');
+        const title = document.getElementById('roomTitle');
         const rooms = new Map(Array.from(list.children, item => [item.dataset.room, item]));
         let revision = 0;
-        let latestOrder = [];
-        function applyOrder() {
-            for (const item of latestOrder) list.append(item);
-            list.scrollTop = 0;
+        function applyOrder(order) {
+            const scroll = list.scrollTop;
+            const focused = list.contains(document.activeElement) && document.activeElement;
+            order.forEach((item, index) => {
+                if (list.children[index] !== item) list.insertBefore(item, list.children[index] || null);
+            });
+            if (focused && document.activeElement !== focused) focused.focus({preventScroll:true});
+            list.scrollTop = scroll;
         }
-        picker.addEventListener('toggle', () => {
-            if (!picker.open) applyOrder();
-        });
         refreshQueue = async () => {
             if (document.hidden) return;
             const request = ++revision;
@@ -279,19 +280,18 @@
                 if (!res.ok || res.redirected) return;
                 const data = await res.json();
                 if (revision !== request) return;
-                latestOrder = [];
+                const latestOrder = [];
                 for (const room of data.rooms) {
                     const item = rooms.get(String(room.id));
                     if (!item) continue;
                     item.classList.toggle('opened', room.opened);
                     item.querySelector('.unread').textContent = room.count || '';
-                    // Keep targets stationary while the teacher is choosing a room.
                     latestOrder.push(item);
                 }
-                if (!picker.open) applyOrder();
+                applyOrder(latestOrder);
             } catch { /* 다음 조회에서 재시도 */ }
         };
-        state.textContent = '위 목록에서 대화할 채팅방을 선택해 주세요.';
+        state.textContent = '왼쪽 목록에서 대화할 채팅방을 선택해 주세요.';
         setInterval(refreshQueue, 5000 + Math.random() * 1000);
         list.onclick = event => {
             const item = event.target.closest('button[data-room]');
@@ -299,21 +299,10 @@
             currentRoom.removeAttribute('aria-current');
             currentRoom = item;
             item.setAttribute('aria-current', 'true');
-            summary.textContent = item.querySelector('.room-name').textContent.trim();
-            picker.open = false;
-            summary.focus();
+            title.textContent = item.dataset.mode + ' · ' + item.querySelector('.room-name').textContent.trim();
             document.getElementById('downloadChat').hidden = false;
             openRoom();
         };
-        document.addEventListener('click', event => {
-            if (!picker.contains(event.target)) picker.open = false;
-        });
-        picker.addEventListener('keydown', event => {
-            if (event.key === 'Escape') {
-                picker.open = false;
-                summary.focus();
-            }
-        });
     } else {
         if (badge) {
             refreshBadge();
