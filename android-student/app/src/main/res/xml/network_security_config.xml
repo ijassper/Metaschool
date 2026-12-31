@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+    <domain-config>
+        <domain includeSubdomains="false">schoolingrid.com</domain>
+        <domain includeSubdomains="false">www.schoolingrid.com</domain>
+        <trust-anchors>
+            <certificates src="system" />
+            <!-- Sectigo Public Server Authentication Root R46 for older system stores.
+                 SHA256 7bb647a62aeeac88bf257aa522d01ffea395e0ab45c73f93f65654ec38f25a06 -->
+            <certificates src="@raw/sectigo_r46" />
+        </trust-anchors>
+    </domain-config>
+</network-security-config>

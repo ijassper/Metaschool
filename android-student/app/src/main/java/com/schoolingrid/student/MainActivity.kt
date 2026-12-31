@@ -202,11 +202,13 @@ class MainActivity : Activity() {
         progressDialog.show()
 
         Thread {
-            val apkFile = runCatching { downloadUpdate(updateInfo) }.getOrNull()
+            val download = runCatching { downloadUpdate(updateInfo) }
+            val apkFile = download.getOrNull()
             runOnUiThread {
                 if (!isFinishing && !isDestroyed) progressDialog.dismiss()
                 if (apkFile == null) {
-                    Toast.makeText(this, R.string.update_download_failed, Toast.LENGTH_LONG).show()
+                    val message = VersionCheck.tlsFailure(download.exceptionOrNull())?.messageId ?: R.string.update_download_failed
+                    Toast.makeText(this, message, Toast.LENGTH_LONG).show()
                     return@runOnUiThread
                 }
                 if (!isTrustedUpdate(apkFile, updateInfo.versionCode)) {
