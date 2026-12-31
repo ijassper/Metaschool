@@ -25,6 +25,8 @@
 (() => {
     const panel = document.getElementById('activityChat');
     const picker = document.getElementById('roomPicker');
+    let currentRoom = panel;
+    let refreshQueue = () => {};
     const drawer = document.getElementById('studentActivityChat');
     const remaining = document.getElementById('chatRemaining');
     const feed = panel.querySelector('#chatFeed');
@@ -106,12 +108,13 @@
         if ((drawer && !drawer.classList.contains('show')) || saving || !running || !document.hasFocus() || document.hidden ||
             cursor <= acknowledged || feed.scrollHeight - feed.scrollTop - feed.clientHeight > 8) return;
         const generation = version, id = cursor;
-        const endpoint = (picker ? picker.selectedOptions[0] : panel).dataset.read.replace(/0\/$/, id + '/');
+        const endpoint = currentRoom.dataset.read.replace(/0\/$/, id + '/');
         saving = true;
         try {
             const res = await fetch(endpoint, {method:'POST', headers:{'X-CSRFToken':form.elements.csrfmiddlewaretoken.value}});
             if (res.ok && !res.redirected && version === generation) {
                 acknowledged = id;
+                refreshQueue();
                 refreshBadge();
             }
         } catch { /* 다음 조회에서 재시도 */ }
@@ -193,7 +196,10 @@
         }
     }
     function openRoom() {
-        const next = picker ? picker.value : panel.dataset.url;
+        const next = currentRoom.dataset.url;
+        fetch(currentRoom.dataset.read, {
+            method:'POST', headers:{'X-CSRFToken':form.elements.csrfmiddlewaretoken.value}
+        }).then(res => { if (res.ok) refreshQueue(); }).catch(() => {});
         if (url !== next) {
             version++;
             url = next;
@@ -253,28 +259,61 @@
             event.preventDefault();
             if (!event.repeat && !send.disabled && !form.hidden) form.requestSubmit(send);
         });
-        const options = Array.from(picker.options, option => [option, option.text]);
-        let refreshing = false;
-        async function refreshRooms() {
-            if (refreshing || document.hidden) return;
-            refreshing = true;
+        const list = picker.querySelector('#roomList');
+        const summary = picker.querySelector('summary');
+        const rooms = new Map(Array.from(list.children, item => [item.dataset.room, item]));
+        let revision = 0;
+        let latestOrder = [];
+        function applyOrder() {
+            for (const item of latestOrder) list.append(item);
+            list.scrollTop = 0;
+        }
+        picker.addEventListener('toggle', () => {
+            if (!picker.open) applyOrder();
+        });
+        refreshQueue = async () => {
+            if (document.hidden) return;
+            const request = ++revision;
             try {
                 const res = await fetch(picker.dataset.counts, {cache:'no-store'});
                 if (!res.ok || res.redirected) return;
-                const counts = await res.json();
-                for (const [option, label] of options) {
-                    const count = counts[option.dataset.room];
-                    const text = count ? '(' + count + ') ' + label : label;
-                    if (option.text !== text) option.text = text;
+                const data = await res.json();
+                if (revision !== request) return;
+                latestOrder = [];
+                for (const room of data.rooms) {
+                    const item = rooms.get(String(room.id));
+                    if (!item) continue;
+                    item.classList.toggle('opened', room.opened);
+                    item.querySelector('.unread').textContent = room.count || '';
+                    // Keep targets stationary while the teacher is choosing a room.
+                    latestOrder.push(item);
                 }
+                if (!picker.open) applyOrder();
             } catch { /* 다음 조회에서 재시도 */ }
-            finally { refreshing = false; }
-        }
-        refreshRooms();
-        setInterval(refreshRooms, 5000 + Math.random() * 1000);
-
-        picker.onchange = openRoom;
-        openRoom();
+        };
+        state.textContent = '위 목록에서 대화할 채팅방을 선택해 주세요.';
+        setInterval(refreshQueue, 5000 + Math.random() * 1000);
+        list.onclick = event => {
+            const item = event.target.closest('button[data-room]');
+            if (!item) return;
+            currentRoom.removeAttribute('aria-current');
+            currentRoom = item;
+            item.setAttribute('aria-current', 'true');
+            summary.textContent = item.querySelector('.room-name').textContent.trim();
+            picker.open = false;
+            summary.focus();
+            document.getElementById('downloadChat').hidden = false;
+            openRoom();
+        };
+        document.addEventListener('click', event => {
+            if (!picker.contains(event.target)) picker.open = false;
+        });
+        picker.addEventListener('keydown', event => {
+            if (event.key === 'Escape') {
+                picker.open = false;
+                summary.focus();
+            }
+        });
     } else {
         if (badge) {
             refreshBadge();

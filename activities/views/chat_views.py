@@ -6,7 +6,7 @@ from pathlib import Path
 
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
-from django.db.models import BigIntegerField, Count, F, Subquery
+from django.db.models import BigIntegerField, Count, Exists, F, Min, OuterRef, Q, Subquery
 from django.db.models.functions import Coalesce
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, render
@@ -114,6 +114,12 @@ def chat_unread(request):
             messages = messages.filter(room__activity_id=int(request.GET['activity']))
         except (ValueError, OverflowError):
             return JsonResponse({}, status=400)
+        if request.GET.get('queue') == '1':
+            activity = get_object_or_404(Activity, pk=request.GET['activity'], teacher=request.user)
+            return JsonResponse({'rooms': [
+                {'id': room.pk, 'opened': room.opened, 'count': room.waiting}
+                for room in teacher_rooms(activity)
+            ]})
         key = 'room_id'
     else:
         messages = messages.filter(room__activity__category=request.GET.get('category', 'ESSAY'))
@@ -141,6 +147,14 @@ def student_unread(request, room_id):
 @require_http_methods(['POST'])
 def chat_read(request, room_id, message_id):
     room, _ = authorized_room(request, room_id)
+    if message_id == 0:
+        # Opening an empty room must not acknowledge any messages.
+        if request.user.role == 'STUDENT':
+            ActivityChatRoom.objects.filter(pk=room.pk, student_opened_at=None).update(
+                student_opened_at=timezone.now())
+        else:
+            ActivityChatRoom.objects.filter(pk=room.pk).update(teacher_visited_at=timezone.now())
+        return HttpResponse(status=204)
     if not room.messages.filter(pk=message_id).exists():
         raise Http404
     if request.user.role == 'STUDENT':
@@ -151,8 +165,36 @@ def chat_read(request, room_id, message_id):
                 last_read_id=message_id)
         return HttpResponse(status=204)
     ActivityChatRoom.objects.filter(pk=room.pk, teacher_read_id__lt=message_id).update(
-        teacher_read_id=message_id)
+        teacher_read_id=message_id, teacher_visited_at=timezone.now())
     return HttpResponse(status=204)
+
+
+def teacher_rooms(activity):
+    student = ~Q(messages__author_id=activity.teacher_id)
+    pending = student & Q(messages__pk__gt=F('teacher_read_id'))
+    rooms = list(activity.chat_rooms.annotate(
+        has_receipt=Exists(StudentChatRead.objects.filter(room_id=OuterRef('pk'))),
+        first_message=Min('messages__pk', filter=student),
+        first_pending=Min('messages__pk', filter=pending),
+        waiting=Count('messages', filter=pending),
+    ).prefetch_related('members'))
+
+    def priority(room):
+        room.opened = bool(room.student_opened_at or room.has_receipt or room.first_message)
+        member = next(iter(room.members.all()), None)
+        number = ((member.grade, member.class_no, member.number) if room.mode == 'direct' and member
+                  else (0, 0, room.group_number))
+        if room.first_pending:
+            rank = (0, room.first_pending)
+        elif not room.opened:
+            rank = (3, number)
+        elif room.teacher_visited_at:
+            rank = (2, room.teacher_visited_at)
+        else:
+            rank = (1, number)
+        return room.archived, rank, room.pk
+
+    return sorted(rooms, key=priority)
 
 
 @login_required
@@ -160,12 +202,9 @@ def chat_read(request, room_id, message_id):
 @never_cache
 def chat_history(request, activity_id):
     activity = get_object_or_404(Activity, pk=activity_id, teacher=request.user)
-    rooms = activity.chat_rooms.order_by('archived', '-created_at').prefetch_related('members')
-    counts = dict(unread_students(request.user).filter(room__activity=activity)
-                  .values_list('room_id').annotate(total=Count('pk')))
-    selected = next((room.pk for room in rooms if room.pk in counts), None)
+    rooms = teacher_rooms(activity)
     return render(request, 'activities/chat_history.html', {
-        'activity': activity, 'rooms': rooms, 'selected': selected,
+        'activity': activity, 'rooms': rooms,
         'layout': 'activities/_chat_popup.html' if request.GET.get('popup') else 'base.html',
     })
 

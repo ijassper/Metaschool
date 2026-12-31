@@ -1529,6 +1529,8 @@ class ActivityChatRoom(models.Model):
     group_number = models.PositiveIntegerField(default=1)
     members = models.ManyToManyField(Student, related_name='activity_chat_rooms')
     allow_files = models.BooleanField(default=False)
+    student_opened_at = models.DateTimeField(null=True, blank=True)
+    teacher_visited_at = models.DateTimeField(null=True, blank=True)
     teacher_read_id = models.PositiveBigIntegerField(default=0)
     student_message_limit = models.PositiveSmallIntegerField(
         null=True, blank=True, validators=[MinValueValidator(1), MaxValueValidator(999)],

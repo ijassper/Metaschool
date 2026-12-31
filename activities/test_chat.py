@@ -35,6 +35,39 @@ class ActivityChatTests(TestCase):
         self.room = self.activity.chat_rooms.get(archived=False, members=self.students[0])
         self.url = reverse('chat_messages', args=[self.room.pk])
 
+    def test_room_queue_open_wait_read_and_revisit(self):
+        self.setup_room()
+        a, b, c = [self.activity.chat_rooms.get(members=s) for s in self.students]
+
+        def queue():
+            response = self.client.get(reverse('chat_unread'), {'activity': self.activity.pk, 'queue': 1})
+            return [(r['id'], r['opened'], r['count']) for r in response.json()['rooms']]
+
+        def visit(room, cursor=0):
+            response = self.client.post(reverse('chat_read', args=[room.pk, cursor]))
+            self.assertEqual(response.status_code, 204)
+
+        visit(b)
+        self.assertEqual(queue(), [(a.pk, False, 0), (b.pk, False, 0), (c.pk, False, 0)])
+        self.client.force_login(self.users[2])
+        visit(c)
+        self.client.force_login(self.teacher)
+        self.assertEqual(queue()[0], (c.pk, True, 0))
+        first = b.messages.create(author=self.users[1], body='first')
+        second = a.messages.create(author=self.users[0], body='second')
+        third = b.messages.create(author=self.users[1], body='third')
+        self.assertEqual(queue(), [(b.pk, True, 2), (a.pk, True, 1), (c.pk, True, 0)])
+        visit(b, first.pk)
+        self.assertEqual(queue()[:2], [(a.pk, True, 1), (b.pk, True, 1)])
+        visit(b, third.pk)
+        visit(a, second.pk)
+        self.assertEqual([r[0] for r in queue()], [c.pk, b.pk, a.pk])
+        visit(c)
+        self.assertEqual([r[0] for r in queue()], [b.pk, a.pk, c.pk])
+        b.messages.create(author=self.teacher, body='reply')
+        c.messages.create(author=self.users[2], body='again')
+        self.assertEqual(queue()[0], (c.pk, True, 1))
+
     def test_teacher_badges_and_room_cursor(self):
         self.setup_room()
         other = self.activity.chat_rooms.exclude(pk=self.room.pk).first()

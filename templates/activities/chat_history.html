@@ -11,19 +11,32 @@
     {% endif %}
     {% if rooms %}
     <div class="d-flex justify-content-between align-items-center mb-2">
-        <label class="fw-bold" for="roomPicker">채팅방 선택</label>
-        <a id="downloadChat" class="btn btn-outline-primary btn-sm rounded-pill px-3" download>
+        <span class="fw-bold">채팅방 선택</span>
+        <a id="downloadChat" hidden class="btn btn-outline-primary btn-sm rounded-pill px-3" download>
             <i class="bi bi-download me-1"></i>대화 기록 저장 (.txt)
         </a>
     </div>
-    <select class="form-select mb-3 p-3" id="roomPicker" data-counts="{% url 'chat_unread' %}?activity={{ activity.pk }}">
+    <style>
+        #roomPicker summary {cursor:pointer;list-style:none}
+        #roomList {z-index:10;max-height:50vh;overflow:auto}
+        #roomList button {color:#68717b;padding:.55rem .85rem;text-align:left;width:100%;border:none;background:white}
+        #roomList button.opened {color:#111;font-weight:700}
+        #roomList button:hover,#roomList button:focus,#roomList button[aria-current=true] {background:#f5eafb}
+        #roomList .unread {background:#c82949;color:white;border-radius:1rem;padding:.1rem .45rem;margin-right:.4rem;font-size:.85em}
+        #roomList .unread:empty {display:none}
+    </style>
+    <details id="roomPicker" class="position-relative mb-3" data-counts="{% url 'chat_unread' %}?activity={{ activity.pk }}&amp;queue=1">
+        <summary class="form-select p-3">채팅방을 선택해 주세요</summary>
+        <div id="roomList" class="position-absolute w-100 bg-white shadow border rounded-3">
         {% for room in rooms %}
-        <option data-room="{{ room.pk }}" data-read="{% url 'chat_read' room.pk 0 %}" {% if room.pk == selected %}selected{% endif %} value="{% url 'chat_messages' room.pk %}">
+        <button type="button" class="{% if room.opened %}opened{% endif %}" data-room="{{ room.pk }}" data-read="{% url 'chat_read' room.pk 0 %}" data-url="{% url 'chat_messages' room.pk %}">
+            <span class="unread">{% if room.waiting %}{{ room.waiting }}{% endif %}</span><span class="room-name">
             {% if room.archived %}[보관 · {{ room.created_at|date:"Y.m.d H:i" }}]{% endif %}
             {{ room.get_mode_display }} · {{ room.label }}{% if room.mode == 'group' %} · {% for member in room.members.all %}{{ member.name }}{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}
-        </option>
+        </span></button>
         {% endfor %}
-    </select>
+        </div>
+    </details>
     <div id="conversation" class="rounded-4 bg-white shadow-sm overflow-hidden" style="height:65vh;min-height:360px">
         {% include 'activities/_chat_panel.html' with teacher_chat=True %}
     </div>
