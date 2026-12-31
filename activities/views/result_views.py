@@ -8,7 +8,7 @@ from django.urls import reverse
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.db import transaction
-from django.db.models import OuterRef, Q, Subquery
+from django.db.models import Count, F, OuterRef, Q, Subquery
 from django.http import FileResponse, JsonResponse
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
@@ -145,6 +145,19 @@ def activity_result(request, activity_id, template_name='activities/activity_res
     )
 
     target_students = list(target_students)
+    # Count each student's own posts across current and archived rooms.
+    chat_by_student = {}
+    if target_students:
+        room_counts = activity.chat_rooms.filter(
+            members__in=target_students,
+        ).values('pk', 'members__pk', 'archived', 'created_at').annotate(
+            sent=Count('messages', filter=Q(messages__author__email=F('members__email'),
+                                            messages__author__role='STUDENT')),
+        ).order_by('archived', '-created_at', '-pk')
+        for row in room_counts:
+            chat = chat_by_student.setdefault(row['members__pk'], {'room': row['pk'], 'count': 0})
+            chat['count'] += row['sent']
+
     answers_by_student_id = {
         answer.student_id: answer
         for answer in Answer.objects.filter(
@@ -207,6 +220,7 @@ def activity_result(request, activity_id, template_name='activities/activity_res
         
         submission_list.append({
             'student': student,
+            'chat': chat_by_student.get(student.pk),
             'status': status,
             'submitted_at': submitted_at,
             'answer_id': answer_id,

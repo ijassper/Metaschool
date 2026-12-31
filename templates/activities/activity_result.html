@@ -6,9 +6,12 @@
     .activity-result-heading { flex-wrap: wrap; gap: 12px; }
     .activity-result-title { flex: 1 1 600px; min-width: 0; margin: 0; overflow-wrap: anywhere; }
     .activity-result-back { flex: 0 0 auto; margin-left: auto; white-space: nowrap; }
+    .result-chat {display:inline-grid;place-items:center;position:relative;width:36px;height:36px;border-radius:50%;background:linear-gradient(135deg,#ff80b5,#8e44ad);color:white;font-size:18px;box-shadow:0 3px 9px #8e44ad36}
+    .result-chat:hover {color:white;filter:brightness(1.08)}
+    .result-chat .badge {position:absolute;top:-6px;left:60%;font-size:12px;border:2px solid white}
 </style>
 
-<div class="container mt-5 mb-5">
+<div class="container-fluid px-4 py-4">
     <div class="d-flex justify-content-between align-items-center mb-3 activity-result-heading">
         <h3 class="fw-bold text-primary activity-result-title"><i class="bi bi-card-checklist"></i> {{ activity.get_category_display }}{% if activity.sub_category %} &gt; {{ activity.sub_category }}{% endif %} &gt; {{ activity.section|default:activity.subject_name }}{% if activity.title %} &gt; {{ activity.title }}{% endif %}</h3>
         <a href="{% url 'unified_list' %}?category={{ activity.category }}&sub={{ activity.sub_category }}" class="btn btn-outline-secondary rounded-pill activity-result-back">
@@ -116,6 +119,7 @@
                         <th>결시 사유</th>
                         <th>특이사항</th>
                         <th>답안 출력</th>
+                        <th title="학생이 보낸 전체 메시지 수">채팅</th>
                         <th>점수</th>
                         <th>추후 활동</th>
                         <th>관리</th>
@@ -216,6 +220,18 @@
                             {% endif %}
                         </td>
 
+                        <td class="text-center px-3">
+                            {% if item.chat %}
+                            <a class="result-chat" href="{% url 'chat_history' activity.pk %}?popup=1&amp;room={{ item.chat.room }}"
+                               target="_blank" onclick="if (window.open(this.href, '_blank', 'popup=yes,width=1040,height=760,resizable=yes,scrollbars=yes')) return false;"
+                               title="{{ item.student.name }} 학생이 보낸 메시지 총 {{ item.chat.count }}건"
+                               aria-label="{{ item.student.name }} 학생 채팅 열기, 보낸 메시지 총 {{ item.chat.count }}건">
+                                <i class="bi bi-chat-dots-fill"></i>
+                                <span class="badge rounded-pill bg-danger">{{ item.chat.count }}</span>
+                            </a>
+                            {% else %}<span class="text-muted" title="채팅방 없음">-</span>{% endif %}
+                        </td>
+
                         <!-- 글쓰기 버전별 퀵 점수 -->
                         <td class="version-score-cell">
                             {% if item.score_entries %}
@@ -265,7 +281,7 @@
                     </tr>
                     {% empty %}
                     <tr>
-                        <td colspan="12" class="py-5">
+                        <td colspan="13" class="py-5">
                             <div class="text-center text-muted">
                                 {% if not request.GET.target and not request.GET.q %}
                                     <i class="bi bi-info-circle fs-1 d-block mb-3"></i>

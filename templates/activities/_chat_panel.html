@@ -303,6 +303,12 @@
             document.getElementById('downloadChat').hidden = false;
             openRoom();
         };
+        const requestedRoom = new URLSearchParams(location.search).get('room');
+        const initialRoom = rooms.get(requestedRoom);
+        if (initialRoom) {
+            initialRoom.click();
+            initialRoom.scrollIntoView({block:'nearest'});
+        }
     } else {
         if (badge) {
             refreshBadge();

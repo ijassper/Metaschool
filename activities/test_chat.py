@@ -35,6 +35,20 @@ class ActivityChatTests(TestCase):
         self.room = self.activity.chat_rooms.get(archived=False, members=self.students[0])
         self.url = reverse('chat_messages', args=[self.room.pk])
 
+    def test_result_chat_counts_only_student_posts_across_rooms(self):
+        self.setup_room()
+        self.room.messages.create(author=self.users[0], body='old')
+        save_chat(self.activity, parse_chat(self.data(mode='group'), self.teacher))
+        group = self.activity.chat_rooms.get(archived=False)
+        for user in [self.teacher, self.users[0], self.users[1], self.users[1], self.users[1]]:
+            group.messages.create(author=user, body='hello')
+        group.teacher_read_id = group.messages.last().pk
+        group.save()
+        page = self.client.get(reverse('activity_result', args=[self.activity.pk]), {'show_all': 1})
+        self.assertEqual([item['chat']['count'] for item in page.context['submission_list']], [2, 3, 0])
+        self.assertContains(page, f'popup=1&amp;room={group.pk}', count=3)
+        self.assertContains(page, '학생이 보낸 전체 메시지 수')
+
     def test_room_queue_open_wait_read_and_revisit(self):
         self.setup_room()
         a, b, c = [self.activity.chat_rooms.get(members=s) for s in self.students]
