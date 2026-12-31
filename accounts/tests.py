@@ -259,6 +259,15 @@ class StudentAppDistributionTests(SimpleTestCase):
         self.assertTrue(payload['download_url'].endswith(reverse('student_app_download')))
 
 
+    def test_version_retry_log_accepts_only_known_codes(self):
+        url = reverse('student_app_version')
+        with self.assertLogs('accounts.views', level='WARNING') as captured:
+            student_app_version(self.factory.get(url, HTTP_X_VERSION_RETRY='timeout_response'))
+            student_app_version(self.factory.get(url, HTTP_X_VERSION_RETRY='other-user-data'))
+        self.assertEqual(len(captured.output), 1)
+        self.assertIn('reason=timeout_response', captured.output[0])
+
+
 class AndroidStudentMinimumVersionMiddlewareTests(SimpleTestCase):
     def setUp(self):
         self.factory = RequestFactory()

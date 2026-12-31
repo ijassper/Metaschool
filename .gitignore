@@ -20,3 +20,9 @@ media/
 # 운영체제 관련
 .DS_Store
 Thumbs.db
+
+.runtime/
+gunicorn.sock
+caddy-runtime.log
+tmp/caddy_*_linux_amd64.tar.gz
+tmp/ingrid-before-43.apk

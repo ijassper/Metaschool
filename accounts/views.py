@@ -142,6 +142,10 @@ def student_app_qr(request):
 @never_cache
 def student_app_version(request):
     """Android 앱이 로그인 전에 호출하는 공개 버전 정보입니다."""
+    retry = request.headers.get('X-Version-Retry', '')
+    if retry in {'timeout_connect', 'timeout_response', 'dns', 'network', 'invalid_response',
+                 'http_408', 'http_429', 'http_500', 'http_502', 'http_503', 'http_504'}:
+        logger.warning('student_version_retry reason=%s', retry)
     return JsonResponse({
         'version_code': settings.ANDROID_STUDENT_APP_VERSION_CODE,
         'version_name': settings.ANDROID_STUDENT_APP_VERSION,

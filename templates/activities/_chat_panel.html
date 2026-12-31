@@ -36,7 +36,7 @@
     const draft = form.querySelector('#attachmentDraft');
     const preview = draft.querySelector('img');
     const badge = document.getElementById('studentUnread');
-    let attachment = null, badgeVersion = 0;
+    let attachment = null;
     function setAttachment(item) {
         if (preview.src) URL.revokeObjectURL(preview.src);
         preview.removeAttribute('src');
@@ -78,20 +78,27 @@
         clearDrop();
         attach(event.dataTransfer.files);
     };
+    let badgePending = false, badgeQueued = false;
     async function refreshBadge() {
         if (!badge || document.hidden) return;
-        const seq = ++badgeVersion;
+        if (badgePending) { badgeQueued = true; return; }
+        badgePending = true;
         try {
             const res = await fetch(panel.dataset.unread, {cache:'no-store'});
-            if (seq !== badgeVersion) return;
             if (res.status === 404 || res.redirected) { badge.hidden = true; return; }
             if (!res.ok) return;
             const {count} = await res.json();
-            if (seq !== badgeVersion) return;
             badge.hidden = !count;
             badge.textContent = count || '';
             badge.setAttribute('aria-label', '안 읽은 메시지 ' + count + '개');
         } catch { /* 다음 갱신 때 재시도 */ }
+        finally {
+            badgePending = false;
+            if (badgeQueued) {
+                badgeQueued = false;
+                refreshBadge();
+            }
+        }
     }
     let cursor = 0, timer, version = 0, url, pending, running = false;
     let acknowledged = 0, saving = false;
@@ -141,11 +148,13 @@
         row.append(title, bubble);
         feed.append(row);
     }
+    let idleRounds = 0;
     async function poll() {
         clearTimeout(timer);
+        if (document.hidden) return;
         pending?.abort();
         const controller = pending = new AbortController();
-        let delay = 2000;
+        let delay = 8000;
         try {
             const res = await fetch(url + '?after=' + cursor, {signal:controller.signal, cache:'no-store'});
             if (res.status === 404 || res.status === 403 || res.redirected) {
@@ -173,6 +182,8 @@
             panel.querySelector('#chatUpload').hidden = file.disabled = !data.files;
             if (bottom) feed.scrollTop = feed.scrollHeight;
             if (!data.more) requestAnimationFrame(markRead);
+            idleRounds = data.messages.length ? 0 : Math.min(8, idleRounds + 1);
+            delay = (idleRounds < 4 ? 2000 : idleRounds < 8 ? 3500 : 5000) + Math.random() * 500;
             if (data.more) delay = 0;
             else if (data.closed && !drawer) delay = 10000;
         } catch {
@@ -187,7 +198,7 @@
             version++;
             url = next;
             if (picker) document.getElementById('downloadChat').href = url + '?download=txt';
-            cursor = acknowledged = 0;
+            idleRounds = cursor = acknowledged = 0;
             feed.replaceChildren();
             form.reset();
             setAttachment(null);
@@ -232,6 +243,9 @@
     };
     feed.addEventListener('scroll', markRead);
     window.addEventListener('focus', markRead);
+    document.addEventListener('visibilitychange', () => {
+        if (running && !document.hidden) poll();
+    });
     if (picker) {
         const options = Array.from(picker.options, option => [option, option.text]);
         let refreshing = false;
@@ -251,14 +265,14 @@
             finally { refreshing = false; }
         }
         refreshRooms();
-        setInterval(refreshRooms, 3000);
+        setInterval(refreshRooms, 5000 + Math.random() * 1000);
 
         picker.onchange = openRoom;
         openRoom();
     } else {
         if (badge) {
             refreshBadge();
-            setInterval(() => { if (!running) refreshBadge(); }, 3000);
+            setInterval(() => { if (!running) refreshBadge(); }, 6000 + Math.random() * 1500);
             document.addEventListener('visibilitychange', refreshBadge);
         }
         drawer.addEventListener('show.bs.offcanvas', event => {

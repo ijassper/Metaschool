@@ -18,4 +18,6 @@ try {
 }
 
 $stagedApk = Join-Path (Split-Path -Parent $projectRoot) "releases\ingrid-student.apk"
+$digest = (Get-FileHash -Algorithm SHA256 -LiteralPath $stagedApk).Hash.ToLowerInvariant()
+[IO.File]::WriteAllText([IO.Path]::ChangeExtension($stagedApk, '.sha256'), "$digest  releases/ingrid-student.apk`n")
 Write-Host "배포용 APK 생성 완료: $stagedApk"

@@ -60,4 +60,9 @@
     <string name="capture_status_buffering">● 연결 복구 대기 · %1$d장 임시 보관</string>
     <string name="capture_status_stopped">● 화면 녹화 중단</string>
     <string name="security_pinning_released_message">응시 중 Android 화면 고정이 해제되었습니다.</string>
+    <string name="version_timeout">서버 응답이 지연되고 있습니다. 잠시 후 다시 시도해 주세요.</string>
+    <string name="version_server">서버에서 정상적인 버전 정보를 받지 못했습니다. 잠시 후 다시 시도해 주세요.</string>
+    <string name="version_dns">서버 주소를 찾을 수 없습니다. 다른 네트워크에서 다시 시도해 주세요.</string>
+    <string name="version_tls">보안 연결에 실패했습니다. 기기 날짜와 시간, 네트워크 설정을 확인해 주세요.</string>
+    <string name="version_connection">인그리드 서버에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.</string>
 </resources>

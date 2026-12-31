@@ -20,6 +20,10 @@ fi
 "$PROCTOR_FFMPEG" -hide_banner -encoders 2>/dev/null | grep -E ' libx264 ' >/dev/null || {
     echo 'FFmpeg libx264 인코더 확인에 실패했습니다.'; exit 1;
 }
+# Never advertise a mandatory update while the previous installer is still served.
+if [[ -f releases/ingrid-student.sha256 ]]; then
+    sha256sum --check releases/ingrid-student.sha256
+fi
 echo '1. 설치된 코드의 환경 및 DB 검사'
 "$python_bin" -m pip install -r requirements.txt
 "$python_bin" manage.py check
@@ -55,6 +59,31 @@ for pid, parent in targets.items():
 PY
 }
 
+export INGRID_ROOT="$project_dir"
+edge="$project_dir/.runtime/caddy"
+bind="0.0.0.0:8080"
+if [[ -x "$edge" ]]; then
+    export GOMAXPROCS=2
+    "$edge" validate --config config/Caddyfile
+    chmod 700 .runtime
+    [[ -s releases/ingrid-student.apk ]] || { echo '학생 APK가 없습니다.'; exit 1; }
+    bind="unix:$project_dir/.runtime/gunicorn.sock"
+fi
+
+# Keep the process count stable on shared hosting. Bound concurrent database users.
+threads="${INGRID_THREADS:-$("$python_bin" scripts/worker_capacity.py)}"
+echo "Gunicorn: 2 workers x $threads threads"
+[[ "$threads" =~ ^[1-8]$ ]] || { echo 'INGRID_THREADS must be 1..8'; exit 1; }
+if [[ -f .runtime/caddy.pid ]]; then
+    edge_pid="$(cat .runtime/caddy.pid)"
+    if [[ "$edge_pid" =~ ^[0-9]+$ && "$(readlink "/proc/$edge_pid/exe" || true)" == "$edge" ]]; then
+        kill -TERM "$edge_pid"
+        for attempt in {1..25}; do
+            kill -0 "$edge_pid" 2>/dev/null || break
+            sleep 1
+        done
+    fi
+fi
 echo '2. 이 프로젝트의 기존 Gunicorn 정상 종료'
 masters="$(app_masters)"
 for pid in $masters; do
@@ -88,19 +117,32 @@ fi
 
 echo '3. FFmpeg 설정을 포함하여 서버 시작'
 nohup "$python_bin" -m gunicorn config.wsgi:application \
-    --bind 0.0.0.0:8080 --workers 2 --timeout 200 \
+    --bind "$bind" --workers 2 --worker-class gthread --threads "$threads" --timeout 200 \
     --pid "$project_dir/gunicorn.pid" --access-logfile - --error-logfile - \
     --access-logformat '%(h)s %(l)s %(u)s %(t)s "%(r)s" %(s)s %(b)s "%(f)s" "%(a)s" duration_ms=%(M)s request_id=%({x-request-id}o)s' \
     >> "$project_dir/gunicorn-runtime.log" 2>&1 9>&- < /dev/null &
 new_pid=$!
+if [[ -x "$edge" ]]; then
+    for attempt in {1..20}; do
+        [[ -S .runtime/gunicorn.sock ]] && break
+        sleep 1
+    done
+    nohup "$edge" run --config config/Caddyfile --pidfile .runtime/caddy.pid \
+        >> "$project_dir/caddy-runtime.log" 2>&1 9>&- < /dev/null &
+    edge_pid=$!
+fi
 ready=false
 for attempt in {1..20}; do
     if ! kill -0 "$new_pid" 2>/dev/null; then break; fi
+    if [[ -x "$edge" ]] && ! kill -0 "$edge_pid" 2>/dev/null; then
+        tail -n 12 caddy-runtime.log
+        break
+    fi
     if "$python_bin" - <<'PY'
 import sys
 import urllib.request
 import urllib.error
-request = urllib.request.Request('http://127.0.0.1:8080/robots.txt', headers={'Host': 'schoolingrid.com'})
+request = urllib.request.Request('http://127.0.0.1:8080/accounts/student-app/version/', headers={'Host': 'schoolingrid.com'})
 try:
     with urllib.request.urlopen(request, timeout=2) as response:
         status = response.status
@@ -108,7 +150,7 @@ except urllib.error.HTTPError as error:
     status = error.code
 except (OSError, urllib.error.URLError):
     sys.exit(1)
-sys.exit(0 if 200 <= status < 400 or status == 404 else 1)
+sys.exit(0 if status == 200 else 1)
 PY
     then ready=true; break; fi
     sleep 1

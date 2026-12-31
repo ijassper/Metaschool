@@ -120,36 +120,24 @@ class MainActivity : Activity() {
         loginButton.isEnabled = false
         loginButton.setText(R.string.login_version_checking)
         Thread {
-            val updateInfo = runCatching {
-                val connection = (URL(VERSION_URL).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    connectTimeout = 5_000
-                    readTimeout = 5_000
-                    useCaches = false
-                    setRequestProperty("Accept", "application/json")
-                    setRequestProperty("User-Agent", "IngridStudentAndroid/${currentVersionName()}")
-                }
-                try {
-                    if (connection.responseCode !in 200..299) return@runCatching null
-                    val response = connection.inputStream.bufferedReader().use { it.readText() }
-                    val json = JSONObject(response)
-                    UpdateInfo(
-                        versionCode = json.optLong("version_code", 0L),
-                        versionName = json.optString("version_name", ""),
-                        downloadUrl = json.optString("download_url", ""),
-                        apkAvailable = json.optBoolean("apk_available", false),
-                    )
-                } finally {
-                    connection.disconnect()
-                }
-            }.getOrNull()
-
+            val result = runCatching {
+                val json = VersionCheck.fetch(currentVersionName()) { !isFinishing && !isDestroyed }
+                UpdateInfo(
+                    versionCode = json.getLong("version_code"),
+                    versionName = json.getString("version_name"),
+                    downloadUrl = json.getString("download_url"),
+                    apkAvailable = json.getBoolean("apk_available"),
+                )
+            }
+            val updateInfo = result.getOrNull()
             if (updateInfo == null) {
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     loginButton.isEnabled = true
                     loginButton.setText(R.string.login_version_retry)
-                    Toast.makeText(this, R.string.update_check_failed, Toast.LENGTH_LONG).show()
+                    val message = VersionCheck.message(result.exceptionOrNull(), isInternetValidated())
+                    networkStatusText.setText(message)
+                    Toast.makeText(this, message, Toast.LENGTH_LONG).show()
                 }
                 return@Thread
             }
@@ -351,7 +339,7 @@ class MainActivity : Activity() {
 
     companion object {
         const val EXTRA_INSTALL_UPDATE = "com.schoolingrid.student.INSTALL_UPDATE"
-        private const val VERSION_URL = "https://schoolingrid.com/accounts/student-app/version/"
+
         private const val APK_MIME_TYPE = "application/vnd.android.package-archive"
         private const val NOTIFICATION_PERMISSION_REQUEST = 4101
     }

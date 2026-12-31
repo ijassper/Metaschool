@@ -292,7 +292,7 @@
         finally { pending = false; }
     }
     refresh();
-    setInterval(refresh, 3000);
+    setInterval(refresh, 5000 + Math.random() * 1000);
     window.addEventListener('focus', refresh);
     document.addEventListener('visibilitychange', refresh);
 })();

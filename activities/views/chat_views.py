@@ -6,7 +6,8 @@ from pathlib import Path
 
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
-from django.db.models import Count, F
+from django.db.models import BigIntegerField, Count, F, Subquery
+from django.db.models.functions import Coalesce
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
@@ -129,9 +130,10 @@ def student_unread(request, room_id):
     if request.user.role != 'STUDENT':
         raise Http404
     room, _ = authorized_room(request, room_id)
-    last = StudentChatRead.objects.filter(room=room, user=request.user).values_list(
-        'last_read_id', flat=True).first() or 0
-    count = room.messages.filter(pk__gt=last).exclude(author=request.user).count()
+    last = StudentChatRead.objects.filter(room=room, user=request.user).values('last_read_id')
+    count = room.messages.filter(pk__gt=Coalesce(
+        Subquery(last[:1]), 0, output_field=BigIntegerField()
+    )).exclude(author=request.user).count()
     return JsonResponse({'count': count})
 
 
@@ -183,8 +185,11 @@ def authorized_room(request, room_id, writing=False):
         return room, '선생님'
     if user.role != 'STUDENT' or room.archived or not user.email:
         raise Http404
-    student = Student.objects.filter(email=user.email).first()
-    if not student or not room.members.filter(pk=student.pk, activities=activity).exists():
+    candidates = Student.objects.filter(email=user.email)
+    first_id = candidates.order_by(*(Student._meta.ordering or ['pk'])).values('pk')[:1]
+    student = room.members.filter(pk=Subquery(first_id), activities=activity).only(
+        'name', 'class_no', 'number').first()
+    if not student:
         raise Http404
     if activity.start_time and timezone.now() < activity.start_time and not manually_open_for_chat(activity):
         raise Http404

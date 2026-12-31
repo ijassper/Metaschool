@@ -859,34 +859,21 @@ class IngridWebActivity : Activity() {
         updateCheckInFlight = true
         Thread {
             val available = runCatching {
-                val connection = (URL(APP_VERSION_URL).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    connectTimeout = 5_000
-                    readTimeout = 5_000
-                    useCaches = false
-                    setRequestProperty("Accept", "application/json")
-                    setRequestProperty("User-Agent", "IngridStudentAndroid/${currentVersionName()}")
-                }
-                try {
-                    if (connection.responseCode !in 200..299) return@runCatching null
-                    val json = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-                    if (!json.optBoolean("apk_available") ||
-                        !json.optString("download_url").startsWith("$INGRID_ORIGIN/")
-                    ) return@runCatching null
-                    val versionCode = json.optLong("version_code", 0L)
-                    val installed = packageManager.getPackageInfo(packageName, 0)
-                    @Suppress("DEPRECATION")
-                    val installedCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                        installed.longVersionCode
-                    } else installed.versionCode.toLong()
-                    if (versionCode <= installedCode) return@runCatching null
-                    AvailableUpdate(
-                        versionCode,
-                        json.optString("version_name", ""),
-                    )
-                } finally {
-                    connection.disconnect()
-                }
+                val json = VersionCheck.fetch(currentVersionName()) { !isFinishing && !isDestroyed }
+                if (!json.optBoolean("apk_available") ||
+                    !json.optString("download_url").startsWith("$INGRID_ORIGIN/")
+                ) return@runCatching null
+                val versionCode = json.optLong("version_code", 0L)
+                val installed = packageManager.getPackageInfo(packageName, 0)
+                @Suppress("DEPRECATION")
+                val installedCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    installed.longVersionCode
+                } else installed.versionCode.toLong()
+                if (versionCode <= installedCode) return@runCatching null
+                AvailableUpdate(
+                    versionCode,
+                    json.optString("version_name", ""),
+                )
             }.getOrNull()
             runOnUiThread {
                 updateCheckInFlight = false
@@ -1190,7 +1177,6 @@ class IngridWebActivity : Activity() {
 
     companion object {
         private const val INGRID_ORIGIN = "https://schoolingrid.com"
-        private const val APP_VERSION_URL = "$INGRID_ORIGIN/accounts/student-app/version/"
         private const val UPDATE_CHECK_INTERVAL_MS = 30_000L
         private const val LOGIN_URL = "https://schoolingrid.com/accounts/login/"
         private const val LOGIN_PATH = "/accounts/login"

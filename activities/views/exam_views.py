@@ -458,15 +458,17 @@ def report_proctor_event(request, activity_id):
 
 
 def ensure_exam_question(activity):
-    question, _ = Question.objects.get_or_create(
-        activity=activity,
-        defaults={
-            'content': activity.question,
-            'conditions': activity.conditions or '',
-            'reference': activity.reference_material or '',
-        }
-    )
-    return question
+    questions = Question.objects.filter(activity=activity).order_by('pk')
+    existing = questions.first()
+    if existing:
+        return existing
+    # The question FK is not unique. Serialize first visits on the parent row.
+    with transaction.atomic():
+        locked = Activity.objects.select_for_update().get(pk=activity.pk)
+        return questions.select_for_update().first() or Question.objects.create(
+            activity=locked, content=locked.question, conditions=locked.conditions or '',
+            reference=locked.reference_material or '',
+        )
 
 
 def open_proctor_capture_session(activity, student):
