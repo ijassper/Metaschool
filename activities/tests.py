@@ -449,9 +449,9 @@ class PdfViewerTests(SimpleTestCase):
             'activities/take_test.html'
         ).template.source
 
-        self.assertIn('let is_modal_active = false', template_source)
-        self.assertIn('isPdfModalInteractionActive()', template_source)
-        self.assertIn("event.data.type === 'pdf-viewer-interaction'", template_source)
+        self.assertIn('if (document.hidden) return false;', template_source)
+        self.assertIn('isReferenceModalInteractionActive()', template_source)
+        self.assertIn("event.data?.type === 'pdf-viewer-interaction'", template_source)
 
     def test_pdf_modal_supports_drag_resize_minimize_and_reset(self):
         template_source = get_template(
@@ -470,8 +470,11 @@ class PdfViewerTests(SimpleTestCase):
         self.assertIn('function togglePreviewMinimize', template_source)
         self.assertIn('function resetPreviewDialog', template_source)
         self.assertIn("width: min(40vw, 640px)", template_source)
-        self.assertIn('min-width: 300px', template_source)
-        self.assertIn('min-height: 200px', template_source)
+        self.assertIn('Math.min(240, maxW)', template_source)
+        self.assertIn('width:44px; height:44px', template_source)
+        self.assertIn('window.visualViewport', template_source)
+        self.assertIn('lostpointercapture', template_source)
+        self.assertIn('is-adjusting iframe', template_source)
 
     def test_exam_start_labels_and_fullscreen_navigation_are_standardized(self):
         template_root = Path(settings.BASE_DIR) / 'templates'
